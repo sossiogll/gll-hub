@@ -1,0 +1,28 @@
+name: labels
+
+# Every pull request into dev carries exactly one release label: breaking (a MAJOR), feature (a MINOR), fix (a PATCH)
+# or chore (no release). images.yml computes the release of a merge into main from them.
+on:
+  pull_request:
+    branches: [dev]
+    types: [opened, reopened, synchronize, labeled, unlabeled, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  release-label:
+    name: release label
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: exactly one of breaking, feature, fix, chore
+        env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          found=$(jq -r '[.[] | select(IN("breaking", "feature", "fix", "chore"))] | join(", ")' <<<"$LABELS")
+          if [[ -z $found || $found == *,* ]]; then
+            echo "::error::a pull request into dev needs exactly one release label: breaking, feature, fix or chore (it has: ${found:-none})"
+            exit 1
+          fi
+          echo "release label: $found"
