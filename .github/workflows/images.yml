@@ -1,20 +1,60 @@
 name: images
 
-# :latest from master (the main branch of the rebuilt core), :dev from dev while it is the working branch,
-# :X.Y.Z from a vX.Y.Z tag. Never from run/* branches.
+# :dev from dev, the working branch. A merge into main is a release, as on Musizeer: the labels of the pull requests
+# merged into dev since the last one give the version (.github/scripts/release-version.sh). It tags the commit vX.Y.Z,
+# publishes the image as :X.Y.Z and :latest, and creates the GitHub release with its notes. Chores alone: no release,
+# nothing published. master is still the old application, and publishes nothing.
 on:
   push:
-    branches: [master, dev]
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    branches: [main, dev]
 
 permissions:
   contents: read
-  packages: write
+
+concurrency: images-${{ github.ref }}
+
+env:
+  IMAGE: ghcr.io/sossiogll/gllhub
 
 jobs:
-  publish:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.compute.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # the tags, and the history since the last one
+
+      - id: compute
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(.github/scripts/release-version.sh "$RUNNER_TEMP/notes")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release: ${version:-none}"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.compute.outputs.version != ''
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/notes
+
+  image:
+    needs: version
+    if: github.ref == 'refs/heads/dev' || needs.version.outputs.version != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@v5
 
@@ -31,14 +71,17 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/sossiogll/gllhub
+          images: ${{ env.IMAGE }}
           flavor: latest=false
           tags: |
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/master' }}
             type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
-            type=semver,pattern={{version}}
+            type=raw,value=latest,enable=${{ needs.version.outputs.version != '' }}
+            type=raw,value=${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.version != '' }}
+          labels: |
+            org.opencontainers.image.version=${{ needs.version.outputs.version || 'dev' }}
 
-      - uses: docker/build-push-action@v6
+      - id: build
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: docker/app/Dockerfile
@@ -49,3 +92,33 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # After the image: a tag says what was published.
+  release:
+    needs: [version, image]
+    if: needs.version.outputs.version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: notes
+
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          section() { if [ -s "notes/$1.md" ]; then printf '## %s\n\n' "$2"; cat "notes/$1.md"; echo; fi; }
+          {
+            section breaking "Breaking changes"
+            section upgrade "Upgrade notes"
+            section feature "Features"
+            section fix "Fixes"
+            section chore "Other changes"
+            printf '## Image\n\n%s:%s (%s)\n' "$IMAGE" "$VERSION" "$DIGEST"
+          } > notes.md
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "gllHub $VERSION" --notes-file notes.md
