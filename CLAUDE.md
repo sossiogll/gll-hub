@@ -69,6 +69,6 @@ that have it. Never a method added to an existing interface, never an `instanceo
 
 - `gllhub/contracts` follows semver strictly: within a major only new optional interfaces and new fields with
   defaults. A package declares the version it was built on; the core refuses another major or a newer minor.
-- Releases come from pull request labels (`breaking`, `feature`, `fix`, `chore`); the git tag is the only place a
-  version is written.
+- Releases come from pull request labels (`breaking`, `feature`, `fix`, `chore`) when `dev` is merged into `main`; the
+  git tag is the only place a version is written. `master` is still the old application: nothing is merged into it.
 - Decisions that shape the code are recorded as ADRs in `docs/adr/`.

@@ -101,8 +101,12 @@ rewrites `composer.lock`; do not commit that change.
 ## Production
 
 `docker-compose.yml` builds nothing: it runs the image published to GitHub Container Registry
-(`ghcr.io/sossiogll/gllhub`), with MariaDB and Redis. `:X.Y.Z` is a release (tag `vX.Y.Z`), `:latest` follows
-`master`, and `:dev` follows the `dev` branch.
+(`ghcr.io/sossiogll/gllhub`), with MariaDB and Redis. `:X.Y.Z` is a release (tag `vX.Y.Z`), `:latest` is
+the last release, and `:dev` follows the `dev` branch.
+
+A merge of `dev` into `main` is a release. Every pull request into `dev` carries one label, and together they give the
+version: `breaking` a major, `feature` a minor, `fix` a patch, `chore` alone no release. An "Upgrade notes" section in a
+pull request ends up in the notes of the release.
 
 ```sh
 cp .env.production.example .env      # then fill it in; the compose file refuses to start without the required values
