@@ -2,9 +2,9 @@
 
 Date: 2026-12-27
 
-Status: proposed (2026-12-27), waiting for Sossio's decision
+Status: accepted (2026-12-27)
 
-It would replace the storage half of [ADR 0002](0002-curation-belongs-to-the-content.md): its rule stays (a curated value
+It replaces the storage half of [ADR 0002](0002-curation-belongs-to-the-content.md): its rule stays (a curated value
 belongs to the content), the copies that keep it go.
 
 ## Context
@@ -220,6 +220,12 @@ cheapest moment.
 
 Header and versions, links between headers, and the rules above.
 
+## Decision
+
+Accepted by Sossio on 2026-12-27 ("I accept"), with the recommended answers to the three open questions: `article.mentions`
+beside `article.project`, a translation that starts empty with the original beside it, and a language that is not declared
+refused.
+
 ## Consequences
 
 - `gllhub/contracts` 1.3.0: `ExternalEntry::$original`, and the conformance rule on translatable references.
@@ -227,7 +233,7 @@ Header and versions, links between headers, and the rules above.
   `translation_key` becomes the content's own key and is never null. Everything else stays the same.
 - The site: a project page can list its articles, and the notice for a missing translation must name the language it
   shows. Today it always says "English version", even when it is not.
-- ADR 0002 and ADR 0003 get a dated note that points here, once this one is accepted.
+- ADR 0002 and ADR 0003 get a dated note that points here.
 
 ## Phased plan
 
@@ -245,9 +251,7 @@ Each phase is one pull request into `dev` of its repository.
 
 The write API and the connector that uses it come after, with an ADR of their own.
 
-## Open questions
-
-Accepting the ADR accepts the recommended answers.
+## Questions, answered as recommended (2026-12-27)
 
 1. **`article.mentions` beside `article.project`?** Recommended: yes, because "about" and "names" are different things. The
    alternative is one list of projects, and the site no longer knows which one the article is about.
