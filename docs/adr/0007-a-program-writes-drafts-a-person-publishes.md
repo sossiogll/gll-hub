@@ -165,4 +165,5 @@ Chosen while writing the code, where the text above leaves room. Waiting for Sos
 - **The writes of one program wait for each other** (a lock of 30 seconds in the cache). Without it, six processes at
   once went over the limit of 50 open drafts, and the same first request sent twice could fail and not find its draft.
 - **`original_revision` is null when the original is not published**, and such a content cannot be translated from outside.
-- **A content taken out of the bin still belongs to its program** if no person had saved it, because its text has not changed.
+- **A content taken out of the bin still belongs to its program** if no person had saved it: its text has not changed.
+- **A person's save wins** even if the program replaced the text while the page was open: what is stored is what they saw.
