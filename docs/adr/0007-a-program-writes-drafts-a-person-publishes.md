@@ -152,3 +152,17 @@ publishes, in the panel; no new text for a translation already published, for no
    the proposed text beside the one online, and it is worth it only if translations to review become many.
 3. **Do the tokens expire after 90 days at most?** Recommended: yes. The alternative is a longer life, with fewer
    renewals and a stolen token that works for longer.
+
+## Note, 2026-12-27: what the work had to choose
+
+Chosen while writing the code, where the text above leaves room. Waiting for Sossio's confirmation.
+
+- **A program is the name of its token.** Tokens are renewed, and a new one with the same name goes on with the same
+  drafts. If drafts belonged to the single token, a renewal would leave them without anyone who can replace them.
+- **Values are sent as they are read**, all under `fields`: the caller does not have to know which ones are curated.
+- **Confirming a translation takes it over, like saving it.** A person has answered for that text.
+- **A field the type does not declare is a violation**, not a value left out.
+- **The writes of one program wait for each other** (a lock of 30 seconds in the cache). Without it, six processes at
+  once went over the limit of 50 open drafts, and the same first request sent twice could fail and not find its draft.
+- **`original_revision` is null when the original is not published**, and such a content cannot be translated from outside.
+- **A content taken out of the bin still belongs to its program** if no person had saved it, because its text has not changed.

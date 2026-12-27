@@ -17,6 +17,16 @@ The read API is public, with a rate limit (`GLLHUB_API_PER_MINUTE`), and served 
 A list can be narrowed to what links to one content, by any field and whatever the language of the slug:
 `/entries/article?language=en&refers_to=project/musizeer`.
 
+### Drafts written by a program
+
+A program can write a new content or a translation with `PUT /api/v2/drafts/{id}`, and ask where it is with a `GET` on
+the same address. It needs a token, made in System > Programs, that lasts 90 days at most and opens nothing else.
+
+What it writes is **always a draft**: a person reads it in the panel and publishes it. The list shows who wrote it, and has
+the filter "Drafts from programs". From the first save of a person the draft is theirs, and the program is refused; so it is
+for what a person put in the bin. A new token with the same name goes on with the same drafts. The limits are in
+`config/gllhub.php`, under `drafts`. See [ADR 0007](docs/adr/0007-a-program-writes-drafts-a-person-publishes.md).
+
 ## Contents and languages
 
 A content is stored once, in `entries`, with one row per language in `entry_versions`. What differs by language (title,
