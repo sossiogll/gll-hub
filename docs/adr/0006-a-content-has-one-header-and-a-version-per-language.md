@@ -288,3 +288,18 @@ Chosen while writing the code, where the text above leaves room. Confirmed by So
 - **`refers_to` a content that is not there, or not published, is `not_found`**, not an empty list.
 - **A lost race waits a little, at random, before trying again.** Ten writers giving four hundred contents the same title
   on MariaDB lost 34 of them before this change and lose 12 to 22 now, always with an error.
+
+## Note, 2026-12-27: what phase 3 had to choose
+
+Confirmed by Sossio on 2026-12-27, like the note above.
+
+- **A translation can be saved as a draft without the body** the original has, and cannot be published without it. The
+  title is always required.
+- **Saving a translation does not confirm it.** Confirming is an action of its own, and it is done against the original the
+  page was showing: if that changed again meanwhile, the translation is still to review.
+- **Opening a language again brings back the translation that is in the bin**, so putting one there is never the end of it.
+- **The original's value is not shown through a translation while the original is a draft.**
+- **Files can be added to a translation once it is saved**, because a file needs a version to belong to.
+- **Only what a person translated here is ever to review.** Of two languages that come from a source, the source answers.
+- **Who saves a translation that went to the bin, or came back from it, while they had it open is refused** and told to open
+  it again, rather than writing over what another person or a sync did.

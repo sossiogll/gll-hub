@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Spatie\MediaLibrary\HasMedia;
 
 /**
@@ -99,6 +100,36 @@ class EntryVersion extends Model implements HasMedia
     public function isHandWritten(): bool
     {
         return $this->source_instance_id === null;
+    }
+
+    /** The original of a content written here is not one, though a person wrote it too. */
+    public function isTranslationByHand(): bool
+    {
+        return $this->isHandWritten() && ! $this->is_original;
+    }
+
+    /** The original's text is no longer the one a person confirmed this translation against. */
+    public function isToReview(EntryVersion $original): bool
+    {
+        return $this->isTranslationByHand() && $this->translated_from !== null && $this->translated_from !== $original->text_hash;
+    }
+
+    /**
+     * The same as isToReview(), for a list.
+     *
+     * @param Builder<EntryVersion> $query
+     * @return Builder<EntryVersion>
+     */
+    public function scopeToReview(Builder $query): Builder
+    {
+        return $query
+            ->whereNull('entry_versions.source_instance_id')
+            ->where('entry_versions.is_original', false)
+            ->whereExists(static fn (QueryBuilder $original) => $original
+                ->from('entry_versions as original')
+                ->whereColumn('original.entry_id', 'entry_versions.entry_id')
+                ->where('original.is_original', true)
+                ->whereColumn('original.text_hash', '!=', 'entry_versions.translated_from'));
     }
 
     /** @return BelongsTo<Entry, $this> */
