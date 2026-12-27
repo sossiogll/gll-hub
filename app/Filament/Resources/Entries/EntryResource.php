@@ -23,14 +23,16 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use UnitEnum;
 
 use function Filament\Support\original_request;
 
 /**
- * Every entry of every content type, in one resource. What a type is called and what fields it has come from the
+ * Every content of every type, in one resource, one line each whatever its languages. What a type is called and what fields it has come from the
  * registry, so a package adds a type to the admin by being installed.
  */
 class EntryResource extends Resource
@@ -47,12 +49,17 @@ class EntryResource extends Resource
 
     protected static ?string $pluralModelLabel = 'entries';
 
-    protected static ?string $recordTitleAttribute = 'title';
 
     public static function getEloquentQuery(): Builder
     {
         // The trashed filter decides what is shown.
         return parent::getEloquentQuery()->withoutGlobalScopes([SoftDeletingScope::class]);
+    }
+
+    public static function getRecordTitle(?Model $record): string|Htmlable|null
+    {
+        /** @var Entry|null $record */
+        return $record?->originalVersion?->title;
     }
 
     /** One item per content type, pointing at the list scoped to it. */
@@ -83,15 +90,15 @@ class EntryResource extends Resource
     {
         return $table
             ->columns([
-                TextColumn::make('title')->searchable()->sortable()->limit(60),
+                TextColumn::make('originalVersion.title')->label('Title')->searchable(query: self::searchTitles(...))->sortable()->limit(60),
                 TextColumn::make('type')
                     ->badge()
                     ->formatStateUsing(static fn (string $state): string => app(PackageRegistry::class)->contentType($state)?->label ?? $state)
                     ->toggleable(),
-                TextColumn::make('language')->badge()->sortable(),
-                TextColumn::make('sourceInstance.label')->label('Origin')->placeholder('Written by hand'),
+                TextColumn::make('versions.language')->label('Languages')->badge(),
+                TextColumn::make('originalVersion.sourceInstance.label')->label('Origin')->placeholder('Written by hand'),
                 TextColumn::make('published_at')->dateTime()->sortable()->placeholder('Not published'),
-                TextColumn::make('synced_at')->dateTime()->sortable()->placeholder('Never'),
+                TextColumn::make('originalVersion.synced_at')->label('Synced at')->dateTime()->sortable()->placeholder('Never'),
             ])
             ->defaultSort('updated_at', 'desc')
             ->filters([
@@ -103,8 +110,8 @@ class EntryResource extends Resource
 
                         return match (true) {
                             blank($origin) => $query,
-                            $origin === 'hand' => $query->whereNull('source_instance_id'),
-                            default => $query->where('source_instance_id', $origin),
+                            $origin === 'hand' => $query->whereHas('originalVersion', static fn (Builder $q): Builder => $q->whereNull('source_instance_id')),
+                            default => $query->whereHas('versions', static fn (Builder $q): Builder => $q->withTrashed()->where('source_instance_id', $origin)),
                         };
                     }),
             ])
@@ -115,6 +122,17 @@ class EntryResource extends Resource
                 RestoreAction::make(),
                 ForceDeleteAction::make()->visible(static fn (Entry $record): bool => $record->isHandWritten() && $record->trashed()),
             ]);
+    }
+
+    /**
+     * A title in any language finds the content.
+     *
+     * @param Builder<Entry> $query
+     * @return Builder<Entry>
+     */
+    private static function searchTitles(Builder $query, string $search): Builder
+    {
+        return $query->whereHas('versions', static fn (Builder $q): Builder => $q->where('title', 'like', '%' . addcslashes($search, '%_\\') . '%'));
     }
 
     public static function getPages(): array

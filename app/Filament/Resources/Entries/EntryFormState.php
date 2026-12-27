@@ -8,7 +8,7 @@ use App\Content\EntryInput;
 use App\Content\InvalidEntry;
 use App\Filament\Fields\FieldFactory;
 use App\Filament\Fields\FormValues;
-use App\Models\Entry;
+use App\Models\EntryVersion;
 use Filament\Notifications\Notification;
 use Gll\Hub\Contracts\Content\ContentTypeDefinition;
 use Gll\Hub\Contracts\Content\Field;
@@ -19,7 +19,7 @@ use Illuminate\Validation\ValidationException;
 final class EntryFormState
 {
     /** @param array<string, mixed> $data */
-    public static function input(?ContentTypeDefinition $type, array $data, ?Entry $current): EntryInput
+    public static function input(?ContentTypeDefinition $type, array $data, ?EntryVersion $current): EntryInput
     {
         $fields = $type?->fields ?? [];
         $published = $data['published_at'] ?? null;

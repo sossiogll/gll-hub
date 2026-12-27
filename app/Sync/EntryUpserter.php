@@ -8,24 +8,22 @@ use App\Content\EntryWriter;
 use App\Content\ImportRemoteMedia;
 use App\Content\ReferenceStore;
 use App\Content\RemoteMediaPruner;
-use App\Content\Rules\BodySanitizer;
-use App\Content\Rules\Slug;
-use App\Content\SharedCuration;
+use App\Content\Rules\Placement;
+use App\Content\VersionRefused;
 use App\Content\WriteOutcome;
-use App\Models\Entry;
 use App\Models\SourceInstance;
 use App\Packages\PackageRegistry;
+use Gll\Hub\Contracts\Content\ContentTypeDefinition;
 use Gll\Hub\Contracts\Content\EntryRules;
 use Gll\Hub\Contracts\Content\FieldType;
-use Gll\Hub\Contracts\Source\BodyFormat;
 use Gll\Hub\Contracts\Source\ExternalEntry;
+use Gll\Hub\Contracts\Source\RemoteMedia;
 use Gll\Hub\Contracts\Source\SourceDefinition;
-use Illuminate\Support\Carbon;
 use Psr\Log\LoggerInterface;
 
 /**
- * The one way an entry from a source enters the store. An entry that breaks the
- * contract's rules, or that its source could not read, is reported and left out, never fatal to the run;
+ * The one way an entry from a source enters the store. An entry that breaks the contract's rules, that its source
+ * could not read, or that would break the content it belongs to, is reported and left out, never fatal to the run;
  * what is stored for it stays as it is.
  */
 final class EntryUpserter
@@ -34,8 +32,6 @@ final class EntryUpserter
         private readonly PackageRegistry $registry,
         private readonly EntryWriter $writer,
         private readonly ReferenceStore $references,
-        private readonly BodySanitizer $sanitizer,
-        private readonly SharedCuration $curation,
         private readonly RemoteMediaPruner $pruner,
         private readonly LoggerInterface $logger,
     ) {
@@ -57,27 +53,30 @@ final class EntryUpserter
             return;
         }
 
-        [$id, $outcome] = $this->writer->save(
-            $instance->id,
-            $entry->externalId,
-            $entry->fingerprint,
-            Slug::from($entry->slug ?? $entry->title),
-            fn (): array => $this->values($entry),
-        );
-        $report->wrote($outcome);
+        $type = $this->registry->contentType($entry->type);
+        try {
+            $stored = $this->writer->save($instance->id, $entry, $type);
+        } catch (VersionRefused $refused) {
+            $report->refusedByTheStore($refused->reason, $entry->externalId, $entry->language, $refused->getMessage());
+            $this->logRefusal('Entry refused by the store', $instance, $entry, ['code' => $refused->reason, 'reason' => $refused->getMessage()]);
 
-        if ($outcome === WriteOutcome::Unchanged) {
+            return;
+        }
+        $report->wrote($stored->outcome);
+
+        if ($stored->outcome === WriteOutcome::Unchanged) {
             return;
         }
 
-        $this->references->replace($id, $entry->references, $this->referenceFieldsOwnedBySource($entry->type));
-        if ($outcome === WriteOutcome::Created) {
-            $this->curation->inherit(Entry::findOrFail($id), $this->registry->contentType($entry->type));
+        $files = $entry->media;
+        if ($stored->original) {
+            $this->references->replace($stored->entryId, $entry->references, $this->referenceFieldsOwnedBySource($type));
         } else {
-            $this->pruner->keepOnly($id, $entry->media);
+            $files = array_values(array_filter($files, static fn (RemoteMedia $m): bool => Placement::isTranslatable($type, $m->field)));
         }
-        foreach ($entry->media as $media) {
-            ImportRemoteMedia::dispatch($id, $media);
+        $this->pruner->keepOnly($stored, $files);
+        foreach ($files as $media) {
+            ImportRemoteMedia::dispatch($stored->versionId, $media);
         }
     }
 
@@ -98,37 +97,15 @@ final class EntryUpserter
      *
      * @return list<string>
      */
-    private function referenceFieldsOwnedBySource(string $type): array
+    private function referenceFieldsOwnedBySource(ContentTypeDefinition $type): array
     {
         $owned = [];
-        foreach ($this->registry->contentType($type)?->fields ?? [] as $field) {
+        foreach ($type->fields as $field) {
             if ($field->type === FieldType::Reference && ! $field->curated) {
                 $owned[] = $field->key;
             }
         }
 
         return $owned;
-    }
-
-    /** @return array<string, mixed> only what the source owns: never `curated`, never the slug */
-    private function values(ExternalEntry $entry): array
-    {
-        return [
-            'type' => $entry->type,
-            'title' => $entry->title,
-            'summary' => $entry->summary,
-            'body' => $entry->body !== null && $entry->bodyFormat === BodyFormat::Html
-                ? $this->sanitizer->html($entry->body)
-                : $entry->body,
-            'body_format' => $entry->bodyFormat,
-            'language' => $entry->language,
-            'translation_key' => $entry->translationKey,
-            'fields' => $entry->fields,
-            'canonical_url' => $entry->canonicalUrl,
-            'fingerprint' => $entry->fingerprint,
-            'published_at' => $entry->publishedAt === null ? null : Carbon::instance($entry->publishedAt)->utc(),
-            'source_updated_at' => $entry->updatedAt === null ? null : Carbon::instance($entry->updatedAt)->utc(),
-            'synced_at' => Carbon::now('UTC'),
-        ];
     }
 }

@@ -9,6 +9,7 @@ use App\Content\EntryInput;
 use App\Content\InvalidEntry;
 use App\Content\ReferenceStore;
 use App\Models\Entry;
+use App\Models\EntryVersion;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Tests\Fixtures\Entries;
@@ -69,19 +70,22 @@ final class EntryEditorTest extends HubTestCase
             'summary' => 'Sand.',
             'body' => '# Spice',
             'publishedAt' => Carbon::parse('2026-03-01 12:00:00+02:00'),
-            'fields' => ['isbn' => '978', 'pages' => 412, 'tags' => ['sf'], 'related' => [$other->id]],
-            'curated' => ['featured' => true, 'sequel' => $other->id],
+            'fields' => ['isbn' => '978', 'pages' => 412, 'tags' => ['sf'], 'claim' => 'A claim', 'related' => [$other->entry_id]],
+            'curated' => ['featured' => true, 'blurb' => 'Read it', 'sequel' => $other->entry_id],
         ]), null)->fresh();
 
         $this->assertSame('dune', $entry->slug);
         $this->assertSame('book', $entry->type);
         $this->assertNull($entry->source_instance_id);
+        $this->assertTrue($entry->is_original && $entry->published);
         $this->assertSame('Sand.', $entry->summary);
         $this->assertSame('markdown', $entry->body_format->value);
-        $this->assertSame('2026-03-01 10:00:00', $entry->published_at->utc()->format('Y-m-d H:i:s'));
-        $this->assertSame(['isbn' => '978', 'pages' => 412, 'tags' => ['sf']], $entry->fields);
-        $this->assertSame(['featured' => true], $entry->curated);
-        $this->assertSame(['related' => [$other->id], 'sequel' => [$other->id]], $this->app->make(ReferenceStore::class)->targets($entry->id));
+        $this->assertSame('2026-03-01 10:00:00', $entry->entry->published_at->utc()->format('Y-m-d H:i:s'));
+        $this->assertSame(['isbn' => '978', 'pages' => 412, 'tags' => ['sf']], $entry->entry->fields);
+        $this->assertSame(['claim' => 'A claim'], $entry->fields);
+        $this->assertSame(['featured' => true], $entry->entry->curated);
+        $this->assertSame(['blurb' => 'Read it'], $entry->curated);
+        $this->assertSame(['related' => [$other->entry_id], 'sequel' => [$other->entry_id]], $this->app->make(ReferenceStore::class)->targets($entry->entry_id));
     }
 
     public function test_two_entries_with_the_same_title_get_different_slugs(): void
@@ -102,7 +106,7 @@ final class EntryEditorTest extends HubTestCase
 
         foreach ([
             'the title is empty',
-            'language "English" is not a language tag',
+            'language "English" is not one this installation declares: en, it',
             'field "pages" must be an integer',
             'field "blurb" is longer than 20 characters',
             'required field "isbn" is missing',
@@ -115,16 +119,15 @@ final class EntryEditorTest extends HubTestCase
     public function test_a_reference_must_name_an_entry_of_an_allowed_type(): void
     {
         $other = $this->editor->create('book', $this->input(['title' => 'Other']), null);
-        $foreign = (new Entry())->forceFill(['type' => 'film', 'slug' => 'f', 'title' => 'F']);
-        $foreign->save();
+        $foreign = Entry::create(['type' => 'film']);
 
         $violations = implode("\n", $this->violationsOf(fn () => $this->editor->create('book', $this->input([
-            'fields' => ['isbn' => '1', 'related' => [$other->id, 999, $foreign->id]],
+            'fields' => ['isbn' => '1', 'related' => [$other->entry_id, 999, $foreign->id]],
         ]), null)));
 
         $this->assertStringContainsString('points at entry 999, which does not exist', $violations);
         $this->assertStringContainsString("points at entry {$foreign->id}, a film, but only book can be linked", $violations);
-        $this->assertStringNotContainsString("entry {$other->id}", $violations);
+        $this->assertStringNotContainsString("entry {$other->entry_id}", $violations);
     }
 
     public function test_a_hand_written_entry_keeps_its_url_when_the_title_changes_and_moves_it_on_request(): void
@@ -144,22 +147,21 @@ final class EntryEditorTest extends HubTestCase
         $this->assertSame('it', $entry->fresh()->language);
     }
 
-    public function test_a_synced_entry_only_takes_its_curated_values(): void
+    public function test_a_synced_version_only_takes_its_curated_values(): void
     {
         $instance = $this->makeInstance();
         $this->script->entries['catalog'] = [Entries::book('1', 'Synced', ['fields' => ['isbn' => 'source'], 'summary' => 'From the source'])];
         $this->sync($instance);
-        $entry = Entry::sole();
-        $entry->update(['curated' => ['position' => 2, 'retired' => 'stale']]);
+        $entry = EntryVersion::sole();
+        $entry->entry->update(['curated' => ['position' => 2, 'retired' => 'stale']]);
         $other = $this->editor->create('book', $this->input(['title' => 'Other']), null);
 
         $this->editor->update($entry, $this->input([
             'title' => 'Hijacked',
             'slug' => 'hijacked',
             'summary' => 'Hijacked',
-            'language' => 'it',
-            'fields' => ['isbn' => 'hijacked'],
-            'curated' => ['featured' => true, 'sequel' => $other->id],
+            'fields' => ['isbn' => 'hijacked', 'claim' => 'hijacked'],
+            'curated' => ['featured' => true, 'blurb' => 'Read it', 'sequel' => $other->entry_id],
         ]));
 
         $entry = $entry->fresh();
@@ -167,10 +169,13 @@ final class EntryEditorTest extends HubTestCase
         $this->assertSame('synced', $entry->slug);
         $this->assertSame('From the source', $entry->summary);
         $this->assertSame('en', $entry->language);
-        $this->assertSame(['isbn' => 'source'], $entry->fields);
+        $this->assertSame(['isbn' => 'source'], $entry->entry->fields);
+        $this->assertSame([], $entry->fields);
+        $this->assertSame(['blurb' => 'Read it'], $entry->curated);
+        $this->assertFalse($entry->language_corrected);
         // The values of declared curated fields are replaced, an undeclared leftover is not thrown away.
-        $this->assertSame(['retired' => 'stale', 'featured' => true], $entry->curated);
-        $this->assertSame(['sequel' => [$other->id]], $this->app->make(ReferenceStore::class)->targets($entry->id));
+        $this->assertSame(['retired' => 'stale', 'featured' => true], $entry->entry->curated);
+        $this->assertSame(['sequel' => [$other->entry_id]], $this->app->make(ReferenceStore::class)->targets($entry->entry_id));
     }
 
     public function test_a_synced_entry_refuses_invalid_curated_values_and_those_that_are_not_curated(): void
@@ -179,13 +184,13 @@ final class EntryEditorTest extends HubTestCase
         $this->script->entries['catalog'] = [Entries::book('1')];
         $this->sync($instance);
 
-        $violations = implode("\n", $this->violationsOf(fn () => $this->editor->update(Entry::sole(), $this->input([
+        $violations = implode("\n", $this->violationsOf(fn () => $this->editor->update(EntryVersion::sole(), $this->input([
             'curated' => ['blurb' => str_repeat('x', 21), 'isbn' => 'x'],
         ]))));
 
         $this->assertStringContainsString('field "blurb" is longer than 20 characters', $violations);
         $this->assertStringContainsString('field "isbn" belongs to the source, it cannot be curated', $violations);
-        $this->assertSame([], Entry::sole()->curated);
+        $this->assertSame([], EntryVersion::sole()->curated);
     }
 
     public function test_an_entry_of_a_type_that_is_no_longer_installed_cannot_be_written(): void
@@ -200,6 +205,6 @@ final class EntryEditorTest extends HubTestCase
 
         $entry = $this->editor->create('book', $this->input(['publishedAt' => $at]), null)->fresh();
 
-        $this->assertSame('2026-07-01 07:30:00', $entry->published_at->utc()->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-07-01 07:30:00', $entry->entry->published_at->utc()->format('Y-m-d H:i:s'));
     }
 }

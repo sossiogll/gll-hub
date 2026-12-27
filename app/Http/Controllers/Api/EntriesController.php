@@ -19,7 +19,6 @@ use Illuminate\Http\Request;
 final class EntriesController extends Controller
 {
     private const JSON = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
-    private const SLUG = '/^[a-z0-9][a-z0-9.-]*$/';
 
     public function __construct(
         private readonly PackageRegistry $registry,
@@ -37,8 +36,11 @@ final class EntriesController extends Controller
         $sort = $parameters->sort();
         $page = $parameters->page();
         $perPage = $parameters->perPage();
+        $refersTo = $parameters->refersTo($this->registry->contentTypes());
+        $target = $refersTo === null ? null : $this->reader->entryId($refersTo->type, $refersTo->slug, $language)
+            ?? throw ApiError::notFound("There is no {$refersTo->type} with the slug \"refers_to\" names.");
 
-        [$entries, $total] = $this->reader->page($definition->key, $language, $sort, $definition, $page, $perPage);
+        [$entries, $total] = $this->reader->page($definition->key, $language, $sort, $definition, $page, $perPage, $target);
 
         return new JsonResponse([
             'data' => $this->presenter->present($entries, $definition, $language, false, $fields),
@@ -52,7 +54,7 @@ final class EntriesController extends Controller
         $parameters = new ReadParameters($request, $definition);
         $language = $parameters->language();
         $fields = $parameters->fields();
-        if (preg_match(self::SLUG, $slug) !== 1) {
+        if (! ReadParameters::isSlug($slug)) {
             throw ApiError::invalid('The slug is not valid.');
         }
 

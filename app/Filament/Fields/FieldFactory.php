@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Fields;
 
-use App\Models\Entry;
+use App\Models\EntryVersion;
 use Filament\Forms\Components\ColorPicker;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\MarkdownEditor;
@@ -23,6 +23,7 @@ use Gll\Hub\Contracts\Content\FieldType;
 use Gll\Hub\Contracts\Package\Credential;
 use Gll\Hub\Contracts\Package\Setting;
 use Gll\Hub\Contracts\Package\SettingType;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * The one place a declaration becomes a form component: a content type's Field, a package's Setting or Credential.
@@ -181,12 +182,14 @@ final class FieldFactory
 
     private static function reference(Field $field, string $name): Select
     {
-        $choices = static fn (string $search): array => Entry::query()
-            ->when($field->references !== [], static fn ($query) => $query->whereIn('type', $field->references))
-            ->when($search !== '', static fn ($query) => $query->where('title', 'like', '%' . addcslashes($search, '%_\\') . '%'))
+        // A link names a content, which goes by the title of its original.
+        $titles = static fn (): Builder => EntryVersion::query()->where('is_original', true)->whereHas('entry', static fn (Builder $q): Builder => $q->withoutTrashed());
+        $choices = static fn (string $search): array => $titles()
+            ->when($field->references !== [], static fn (Builder $query) => $query->whereIn('type', $field->references))
+            ->when($search !== '', static fn (Builder $query) => $query->where('title', 'like', '%' . addcslashes($search, '%_\\') . '%'))
             ->orderBy('title')
             ->limit(self::REFERENCE_CHOICES)
-            ->pluck('title', 'id')
+            ->pluck('title', 'entry_id')
             ->all();
 
         return Select::make($name)
@@ -194,8 +197,8 @@ final class FieldFactory
             ->searchable()
             ->options(static fn (): array => $choices(''))
             ->getSearchResultsUsing($choices)
-            ->getOptionLabelUsing(static fn (mixed $value): ?string => Entry::query()->whereKey($value)->value('title'))
-            ->getOptionLabelsUsing(static fn (array $values): array => Entry::query()->whereIn('id', $values)->pluck('title', 'id')->all());
+            ->getOptionLabelUsing(static fn (mixed $value): ?string => $titles()->where('entry_id', $value)->value('title'))
+            ->getOptionLabelsUsing(static fn (array $values): array => $titles()->whereIn('entry_id', $values)->pluck('title', 'entry_id')->all());
     }
 
     /** @return array<string, int> */

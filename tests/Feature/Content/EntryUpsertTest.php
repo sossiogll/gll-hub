@@ -4,17 +4,21 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Content;
 
-use App\Sync\SyncReport;
-use App\Content\SlugAllocator;
 use App\Content\ReferenceStore;
+use App\Content\SlugAllocator;
 use App\Models\Entry;
 use App\Models\EntryReference;
+use App\Models\EntryVersion;
 use App\Models\SyncStatus;
 use App\Models\User;
+use App\Sync\SyncReport;
+use Closure;
 use DateTimeImmutable;
 use Gll\Hub\Contracts\Source\BodyFormat;
 use Gll\Hub\Contracts\Source\ExternalRef;
+use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Tests\Fixtures\Entries;
 use Tests\HubTestCase;
 
@@ -28,7 +32,7 @@ final class EntryUpsertTest extends HubTestCase
             'body' => '# Spice',
             'language' => 'it',
             'translationKey' => 'dune',
-            'fields' => ['isbn' => '978', 'pages' => 412, 'tags' => ['sf', 'classic'], 'stage' => 'published'],
+            'fields' => ['isbn' => '978', 'pages' => 412, 'tags' => ['sf', 'classic'], 'stage' => 'published', 'claim' => 'He who controls it'],
             'publishedAt' => new DateTimeImmutable('2026-03-01T12:00:00+02:00'),
             'updatedAt' => new DateTimeImmutable('2026-03-02T00:00:00Z'),
             'canonicalUrl' => 'https://books.test/dune',
@@ -37,7 +41,7 @@ final class EntryUpsertTest extends HubTestCase
         $report = $this->sync($instance);
 
         $this->assertSame(1, $report->created);
-        $entry = Entry::sole();
+        $entry = EntryVersion::sole();
         $this->assertSame('book', $entry->type);
         $this->assertSame('dune', $entry->slug);
         $this->assertSame('Dune', $entry->title);
@@ -45,15 +49,18 @@ final class EntryUpsertTest extends HubTestCase
         $this->assertSame('# Spice', $entry->body);
         $this->assertSame(BodyFormat::Markdown, $entry->body_format);
         $this->assertSame('it', $entry->language);
-        $this->assertSame('dune', $entry->translation_key);
-        $this->assertSame(['isbn' => '978', 'pages' => 412, 'tags' => ['sf', 'classic'], 'stage' => 'published'], $entry->fields);
-        $this->assertSame([], $entry->curated);
+        $this->assertSame('dune', $entry->entry->translation_key);
+        $this->assertTrue($entry->is_original);
+        $this->assertTrue($entry->published);
+        $this->assertSame(['isbn' => '978', 'pages' => 412, 'tags' => ['sf', 'classic'], 'stage' => 'published'], $entry->entry->fields);
+        $this->assertSame(['claim' => 'He who controls it'], $entry->fields);
+        $this->assertSame([[], []], [$entry->curated, $entry->entry->curated]);
         $this->assertSame($instance->id, $entry->source_instance_id);
         $this->assertSame('1', $entry->external_id);
         $this->assertSame('https://books.test/dune', $entry->canonical_url);
         $this->assertNotNull($entry->fingerprint);
         $this->assertNotNull($entry->synced_at);
-        $this->assertNull($entry->author_id);
+        $this->assertNull($entry->entry->author_id);
     }
 
     public function test_dates_are_stored_in_utc(): void
@@ -74,16 +81,17 @@ final class EntryUpsertTest extends HubTestCase
         $this->script->entries['catalog'] = [Entries::book('1', 'Dune')];
         $this->sync($instance);
         $id = Entry::sole()->id;
+        $versionId = EntryVersion::sole()->id;
 
         $this->script->entries['catalog'] = [Entries::book('1', 'Dune Messiah', ['fields' => ['isbn' => '2', 'pages' => 300]])];
         $report = $this->sync($instance);
 
         $this->assertSame(1, $report->updated);
-        $entry = Entry::sole();
-        $this->assertSame($id, $entry->id);
+        $entry = EntryVersion::sole();
+        $this->assertSame([$id, $versionId], [$entry->entry_id, $entry->id]);
         $this->assertSame('Dune Messiah', $entry->title);
         $this->assertSame('dune', $entry->slug, 'a URL does not move when a title changes');
-        $this->assertSame(['isbn' => '2', 'pages' => 300], $entry->fields);
+        $this->assertSame(['isbn' => '2', 'pages' => 300], $entry->entry->fields);
     }
 
     public function test_an_entry_with_the_same_fingerprint_is_not_written(): void
@@ -91,14 +99,14 @@ final class EntryUpsertTest extends HubTestCase
         $instance = $this->makeInstance();
         $this->script->entries['catalog'] = [Entries::book('1', 'Dune')];
         $this->sync($instance);
-        $before = Entry::sole();
+        $before = EntryVersion::sole();
 
         $this->travel(5)->minutes();
         $report = $this->sync($instance);
 
         $this->assertSame(1, $report->unchanged);
         $this->assertSame(0, $report->updated);
-        $this->assertTrue($before->synced_at->equalTo(Entry::sole()->synced_at));
+        $this->assertTrue($before->synced_at->equalTo(EntryVersion::sole()->synced_at));
     }
 
     public function test_an_entry_without_a_fingerprint_is_always_written(): void
@@ -117,15 +125,17 @@ final class EntryUpsertTest extends HubTestCase
         $instance = $this->makeInstance();
         $this->script->entries['catalog'] = [Entries::book('1', 'Dune')];
         $this->sync($instance);
-        Entry::sole()->update(['curated' => ['featured' => true, 'position' => 3, 'blurb' => 'Read it']]);
+        Entry::sole()->update(['curated' => ['featured' => true, 'position' => 3]]);
+        EntryVersion::sole()->update(['curated' => ['blurb' => 'Read it']]);
 
         $this->script->entries['catalog'] = [Entries::book('1', 'Dune, revised', ['fields' => ['isbn' => '9']])];
         $this->sync($instance);
 
-        $entry = Entry::sole();
+        $entry = EntryVersion::sole();
         $this->assertSame('Dune, revised', $entry->title);
-        $this->assertSame(['featured' => true, 'position' => 3, 'blurb' => 'Read it'], $entry->curated);
-        $this->assertSame(['isbn' => '9'], $entry->fields);
+        $this->assertSame(['blurb' => 'Read it'], $entry->curated);
+        $this->assertSame(['featured' => true, 'position' => 3], $entry->entry->curated);
+        $this->assertSame(['isbn' => '9'], $entry->entry->fields);
     }
 
     public function test_the_author_of_an_entry_is_not_touched_by_a_sync(): void
@@ -155,7 +165,7 @@ final class EntryUpsertTest extends HubTestCase
 
         $this->assertSame(
             ['1' => 'same-title', '2' => 'same-title-2', '3' => 'same-title-3', '4' => 'same-title'],
-            Entry::orderBy('id')->pluck('slug', 'external_id')->all(),
+            EntryVersion::orderBy('id')->pluck('slug', 'external_id')->all(),
         );
     }
 
@@ -166,65 +176,79 @@ final class EntryUpsertTest extends HubTestCase
         $this->sync($this->makeInstance());
         $this->sync($this->makeInstance('catalog', ['label' => 'Second']));
 
-        $this->assertSame(['dune', 'dune-2'], Entry::orderBy('id')->pluck('slug')->all());
+        $this->assertSame(['dune', 'dune-2'], EntryVersion::orderBy('id')->pluck('slug')->all());
+    }
+
+    /**
+     * A writer that commits between our choice of a slug and our insert. It wins the index, and what it wrote is still
+     * there once our transaction is undone.
+     */
+    private function rivalWins(Closure $rival): void
+    {
+        $race = new class () {
+            public bool $lost = false;
+        };
+        $this->app->bind(SlugAllocator::class, fn () => new class ($race, $rival) extends SlugAllocator {
+            public function __construct(private readonly object $race, private readonly Closure $rival)
+            {
+            }
+
+            public function free(string $type, string $language, string $base): string
+            {
+                $slug = parent::free($type, $language, $base);
+                if (! $this->race->lost) {
+                    ($this->rival)($slug);
+                }
+
+                return $slug;
+            }
+        });
+        Event::listen(TransactionRolledBack::class, static function () use ($race, $rival): void {
+            if (! $race->lost) {
+                $race->lost = true;
+                $rival('dune');
+            }
+        });
     }
 
     public function test_a_slug_claimed_after_it_was_chosen_is_chosen_again(): void
     {
         $instance = $this->makeInstance();
-        // A writer that wins the slug between our choice and our insert.
-        $this->app->bind(SlugAllocator::class, fn () => new class () extends SlugAllocator {
-            private int $calls = 0;
-
-            public function free(string $type, string $language, string $base): string
-            {
-                if ($this->calls++ === 0) {
-                    Entry::create(['type' => $type, 'language' => $language, 'slug' => $base, 'title' => 'Rival']);
-
-                    return $base;
-                }
-
-                return parent::free($type, $language, $base);
-            }
-        });
+        $this->rivalWins(fn (string $slug) => $this->makeVersion(['slug' => $slug, 'title' => 'Rival']));
         $this->script->entries['catalog'] = [Entries::book('1', 'Dune')];
 
         $this->sync($instance);
 
-        $this->assertSame(['dune', 'dune-2'], Entry::orderBy('id')->pluck('slug')->all());
-        $this->assertSame('1', Entry::where('slug', 'dune-2')->sole()->external_id);
+        $this->assertSame(['dune', 'dune-2'], EntryVersion::orderBy('id')->pluck('slug')->all());
+        $this->assertSame('1', EntryVersion::where('slug', 'dune-2')->sole()->external_id);
+        $this->assertSame(2, Entry::count(), 'the content of the lost attempt is not left behind');
     }
 
     public function test_losing_the_race_to_create_the_same_entry_updates_it_instead_of_failing(): void
     {
         $instance = $this->makeInstance();
-        $this->app->bind(SlugAllocator::class, fn () => new class ($instance->id) extends SlugAllocator {
-            private bool $raced = false;
-
-            public function __construct(private readonly int $instanceId)
-            {
-            }
-
-            public function free(string $type, string $language, string $base): string
-            {
-                if (! $this->raced) {
-                    $this->raced = true;
-                    Entry::create(['type' => $type, 'language' => $language, 'slug' => 'rival', 'title' => 'Written first'])
-                        ->forceFill(['source_instance_id' => $this->instanceId, 'external_id' => '1', 'fingerprint' => 'other'])
-                        ->save();
-                }
-
-                return $base;
-            }
-        });
+        $this->rivalWins(fn () => $this->makeVersion(['slug' => 'rival', 'title' => 'Written first', 'source_instance_id' => $instance->id, 'external_id' => '1', 'fingerprint' => 'other']));
         $this->script->entries['catalog'] = [Entries::book('1', 'Dune')];
 
         $report = $this->sync($instance);
 
         $this->assertSame(1, $report->updated);
-        $entry = Entry::sole();
+        $this->assertSame(1, Entry::count(), 'the content of the lost attempt is not left behind');
+        $entry = EntryVersion::sole();
         $this->assertSame('Dune', $entry->title);
         $this->assertSame('rival', $entry->slug);
+    }
+
+    public function test_losing_the_race_to_create_the_content_adds_a_language_to_the_winners(): void
+    {
+        $this->rivalWins(fn () => Entry::firstWhere('translation_key', 'k') === null
+            ? $this->makeVersion(['slug' => 'duna', 'language' => 'it', 'translation_key' => 'k', 'source_instance_id' => $this->makeInstance('latest')->id, 'external_id' => 'it'])
+            : $this->makeVersion(['slug' => 'dune']));
+        $this->script->entries['catalog'] = [Entries::book('1', 'Dune', ['translationKey' => 'k'])];
+
+        $this->sync($this->makeInstance());
+
+        $this->assertSame(['en', 'it'], Entry::sole()->versions()->orderBy('language')->pluck('language')->all());
     }
 
     public function test_html_bodies_are_sanitized_once_before_they_are_stored(): void
@@ -237,7 +261,7 @@ final class EntryUpsertTest extends HubTestCase
 
         $this->sync($this->makeInstance());
 
-        $entry = Entry::sole();
+        $entry = EntryVersion::sole();
         $this->assertSame(BodyFormat::Html, $entry->body_format);
         foreach (['<script', 'onclick', 'onerror', 'javascript:', '<iframe'] as $unsafe) {
             $this->assertStringNotContainsString($unsafe, $entry->body);
@@ -255,7 +279,7 @@ final class EntryUpsertTest extends HubTestCase
 
         $this->sync($this->makeInstance());
 
-        $this->assertSame($markdown, Entry::sole()->body);
+        $this->assertSame($markdown, EntryVersion::sole()->body);
     }
 
     public function test_an_invalid_entry_is_skipped_and_reported_without_failing_the_run(): void
@@ -270,7 +294,7 @@ final class EntryUpsertTest extends HubTestCase
         $report = $this->sync($instance);
 
         $this->assertSame(1, $report->created);
-        $this->assertSame(['good'], Entry::pluck('external_id')->all());
+        $this->assertSame(['good'], EntryVersion::pluck('external_id')->all());
         $this->assertSame(['bad', 'worse'], array_map(fn ($r) => $r->externalId, $report->refusals));
         $this->assertSame([SyncReport::REFUSED_BY_RULES, SyncReport::REFUSED_BY_RULES], array_map(fn ($r) => $r->code, $report->refusals));
         $this->assertStringContainsString('required field "isbn" is missing', $report->refusals[0]->reasons[0]);
@@ -291,7 +315,7 @@ final class EntryUpsertTest extends HubTestCase
 
         $report = $this->sync($instance);
 
-        $this->assertSame(['good'], Entry::pluck('external_id')->all());
+        $this->assertSame(['good'], EntryVersion::pluck('external_id')->all());
         $this->assertSame($group, Entry::sole()->fields['timeline']);
         $this->assertSame(['unknown', 'missing', 'inner'], array_map(fn ($r) => $r->externalId, $report->refusals));
         $this->assertSame([SyncReport::REFUSED_BY_RULES], array_unique(array_map(fn ($r) => $r->code, $report->refusals)));
@@ -314,7 +338,7 @@ final class EntryUpsertTest extends HubTestCase
 
         $this->assertSame(1, $report->updated, 'same fingerprint, but it was deleted');
         $this->assertSame(1, Entry::count());
-        $this->assertSame('dune', Entry::sole()->slug);
+        $this->assertSame('dune', EntryVersion::sole()->slug);
         $this->assertSame(1, Entry::withTrashed()->count());
     }
 
@@ -330,9 +354,8 @@ final class EntryUpsertTest extends HubTestCase
 
         $this->sync($this->makeInstance());
 
-        $first = Entry::where('external_id', '1')->sole();
-        $second = Entry::where('external_id', '2')->sole();
-        $references = EntryReference::where('entry_id', $first->id)->orderBy('position')->get();
+        $second = $this->versionOf('2')->entry;
+        $references = EntryReference::where('entry_id', $this->versionOf('1')->entry_id)->orderBy('position')->get();
         $this->assertSame([0, 1], $references->pluck('position')->all());
         $this->assertSame($second->id, $references[0]->target_entry_id, 'an entry that comes later in the same run is found');
         $this->assertNull($references[1]->target_entry_id, 'an entry that does not exist yet stays unresolved');
@@ -346,7 +369,7 @@ final class EntryUpsertTest extends HubTestCase
 
         $this->sync($this->makeInstance());
 
-        $this->assertSame($body, Entry::sole()->body);
+        $this->assertSame($body, EntryVersion::sole()->body);
     }
 
     public function test_a_reference_by_a_name_as_people_write_it_finds_the_entry_with_that_title(): void
@@ -358,7 +381,7 @@ final class EntryUpsertTest extends HubTestCase
 
         $this->sync($this->makeInstance());
 
-        $this->assertSame(Entry::where('external_id', '9')->sole()->id, EntryReference::sole()->target_entry_id);
+        $this->assertSame($this->versionOf('9')->entry_id, EntryReference::sole()->target_entry_id);
     }
 
     public function test_an_unresolved_reference_is_resolved_by_a_later_run_even_from_another_source(): void
@@ -372,7 +395,7 @@ final class EntryUpsertTest extends HubTestCase
         $this->script->entries['latest'] = [Entries::book('9', 'Later book')];
         $this->sync($this->makeInstance('latest'));
 
-        $this->assertSame(Entry::where('external_id', '9')->sole()->id, EntryReference::sole()->target_entry_id);
+        $this->assertSame($this->versionOf('9')->entry_id, EntryReference::sole()->target_entry_id);
     }
 
     public function test_a_reference_by_slug_prefers_the_language_of_the_entry_that_refers(): void
@@ -385,7 +408,7 @@ final class EntryUpsertTest extends HubTestCase
 
         $this->sync($this->makeInstance());
 
-        $this->assertSame(Entry::where('external_id', 'it')->sole()->id, EntryReference::sole()->target_entry_id);
+        $this->assertSame($this->versionOf('it')->entry_id, EntryReference::sole()->target_entry_id);
     }
 
     public function test_references_are_replaced_when_the_entry_changes(): void
@@ -408,7 +431,7 @@ final class EntryUpsertTest extends HubTestCase
         $instance = $this->makeInstance();
         $this->script->entries['catalog'] = [Entries::book('1', 'First'), Entries::book('2', 'Second')];
         $this->sync($instance);
-        [$first, $second] = [Entry::where('external_id', '1')->sole(), Entry::where('external_id', '2')->sole()];
+        [$first, $second] = [$this->versionOf('1')->entry, $this->versionOf('2')->entry];
         $this->app->make(ReferenceStore::class)->link($first->id, 'sequel', [$second->id]);
 
         $this->script->entries['catalog'] = [

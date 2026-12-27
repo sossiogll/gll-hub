@@ -12,8 +12,9 @@ namespace Gll\Hub\Contracts\Content;
  * overwrites it; true = the person owns it, a sync never touches it (order, featured,
  * a shorter claim for cards…).
  *
- * $translatable says whether translations of an entry may differ on it. A curated field that is not translatable
- * has one value for the whole content, whichever language it is edited in.
+ * $translatable says whether the languages of a content may differ on it. A field that is not translatable has one
+ * value for the whole content: the original's, or the one a person curates. A Reference field links a content, not one
+ * of its languages, so it cannot be translatable.
  */
 final readonly class Field
 {

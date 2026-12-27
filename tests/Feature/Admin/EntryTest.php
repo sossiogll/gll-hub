@@ -27,7 +27,7 @@ final class EntryTest extends AdminTestCase
             ->assertHasNoFormErrors();
 
         $entry = Entry::sole();
-        $this->assertSame('dune', $entry->slug);
+        $this->assertSame('dune', $entry->originalVersion->slug);
         $this->assertTrue($entry->isHandWritten());
         $this->assertSame(['isbn' => '978', 'pages' => 412, 'tags' => ['sf'], 'stage' => 'draft', 'chapters' => [['title' => 'One']]], $entry->fields);
         $this->assertSame(['featured' => true], $entry->curated);
@@ -60,9 +60,20 @@ final class EntryTest extends AdminTestCase
     public function test_the_cores_rules_refuse_what_does_not_fit_and_say_where(): void
     {
         Livewire::withQueryParams(['type' => 'book'])->test(CreateEntry::class)
-            ->fillForm(['title' => 'Dune', 'language' => 'English', 'fields' => ['pages' => 'many'], 'curated' => ['blurb' => str_repeat('x', 21)]])
+            ->fillForm(['title' => 'Dune', 'language' => 'en', 'fields' => ['pages' => 'many'], 'curated' => ['blurb' => str_repeat('x', 21)]])
             ->call('create')
-            ->assertHasErrors(['data.fields.isbn', 'data.fields.pages', 'data.curated.blurb', 'data.language']);
+            ->assertHasErrors(['data.fields.isbn', 'data.fields.pages', 'data.curated.blurb']);
+
+        $this->assertSame(0, Entry::count());
+    }
+
+    public function test_only_a_declared_language_can_be_chosen(): void
+    {
+        Livewire::withQueryParams(['type' => 'book'])->test(CreateEntry::class)
+            ->assertFormSet(['language' => 'en'])
+            ->fillForm(['title' => 'Dune', 'language' => 'fr', 'fields' => ['isbn' => '978']])
+            ->call('create')
+            ->assertHasErrors(['data.language']);
 
         $this->assertSame(0, Entry::count());
     }
@@ -82,8 +93,8 @@ final class EntryTest extends AdminTestCase
             ->assertHasNoFormErrors();
 
         $fresh = $entry->fresh();
-        $this->assertSame('Dune Messiah', $fresh->title);
-        $this->assertSame('dune', $fresh->slug);
+        $this->assertSame('Dune Messiah', $fresh->originalVersion->title);
+        $this->assertSame('dune', $fresh->originalVersion->slug);
         $this->assertSame(['isbn' => '2'], $fresh->fields);
         $this->assertSame(['featured' => false, 'position' => 3], $fresh->curated);
     }
@@ -105,10 +116,11 @@ final class EntryTest extends AdminTestCase
             ->assertHasNoFormErrors();
 
         $fresh = $entry->fresh();
-        $this->assertSame('Synced', $fresh->title);
-        $this->assertSame('From the source', $fresh->summary);
+        $this->assertSame('Synced', $fresh->originalVersion->title);
+        $this->assertSame('From the source', $fresh->originalVersion->summary);
         $this->assertSame(['isbn' => 'isbn-1'], $fresh->fields);
-        $this->assertSame(['featured' => true, 'blurb' => 'Read it'], $fresh->curated);
+        $this->assertSame(['featured' => true], $fresh->curated);
+        $this->assertSame(['blurb' => 'Read it'], $fresh->originalVersion->curated);
     }
 
     public function test_curated_values_of_a_synced_entry_are_validated_too(): void
@@ -152,7 +164,7 @@ final class EntryTest extends AdminTestCase
 
         Livewire::test(ListEntries::class)
             ->filterTable('origin', $instance->id)
-            ->assertCanSeeTableRecords([Entry::where('title', 'Synced')->sole()])
+            ->assertCanSeeTableRecords([Entry::whereRelation('versions', 'title', 'Synced')->sole()])
             ->assertCanNotSeeTableRecords([$mine]);
     }
 }

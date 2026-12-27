@@ -6,6 +6,7 @@ namespace Tests\Feature\Content;
 
 use App\Content\ImportRemoteMedia;
 use App\Models\Entry;
+use App\Models\EntryVersion;
 use Gll\Hub\Contracts\Exceptions\Unavailable;
 use Gll\Hub\Contracts\Http\HttpClient;
 use Gll\Hub\Contracts\Source\RemoteMedia;
@@ -23,7 +24,7 @@ final class RemoteMediaTest extends HubTestCase
 
     private function import(Entry $entry, RemoteMedia $media): ImportRemoteMedia
     {
-        $job = (new ImportRemoteMedia($entry->id, $media))->withFakeQueueInteractions();
+        $job = (new ImportRemoteMedia($entry->originalVersion->id, $media))->withFakeQueueInteractions();
         $job->handle($this->app->make(HttpClient::class), $this->app->make(LoggerInterface::class));
 
         return $job;
@@ -31,7 +32,7 @@ final class RemoteMediaTest extends HubTestCase
 
     private function entry(): Entry
     {
-        return Entry::create(['type' => 'book', 'slug' => 'dune', 'title' => 'Dune']);
+        return $this->makeVersion(['slug' => 'dune'])->entry;
     }
 
     public function test_a_sync_queues_one_download_per_file_and_only_when_the_entry_is_written(): void
@@ -49,7 +50,7 @@ final class RemoteMediaTest extends HubTestCase
         Queue::assertPushed(ImportRemoteMedia::class, 2);
         Queue::assertPushed(ImportRemoteMedia::class, fn (ImportRemoteMedia $job) => $job->media->field === 'thumbnail'
             && $job->media->headers === ['Authorization' => 'token x']
-            && $job->entryId === Entry::sole()->id);
+            && $job->versionId === EntryVersion::sole()->id);
     }
 
     public function test_a_file_the_source_no_longer_names_goes_and_a_file_a_person_uploaded_stays(): void

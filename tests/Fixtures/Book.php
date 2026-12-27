@@ -9,7 +9,7 @@ use Gll\Hub\Contracts\Content\ContentTypeDefinition;
 use Gll\Hub\Contracts\Content\Field;
 use Gll\Hub\Contracts\Content\FieldType;
 
-/** One of each kind of field, with the two that matter most to a sync: curated, and reference. */
+/** One of each kind of field, with those that matter most to a sync: curated, reference and translatable. */
 final class Book implements ContentType
 {
     public static function definition(): ContentTypeDefinition
@@ -46,6 +46,8 @@ final class Book implements ContentType
                 new Field('sequel', 'Sequel', FieldType::Reference, curated: true, references: ['book']),
                 new Field('featured', 'Featured', FieldType::Boolean, curated: true),
                 new Field('position', 'Position', FieldType::Integer, curated: true),
+                new Field('claim', 'Claim', FieldType::String, translatable: true),
+                new Field('scans', 'Scans', FieldType::Media, translatable: true, multiple: true),
                 new Field('blurb', 'Blurb', FieldType::String, translatable: true, curated: true, maxLength: 20),
             ],
         );

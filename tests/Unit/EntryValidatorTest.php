@@ -85,11 +85,11 @@ final class EntryValidatorTest extends TestCase
 
     public function test_the_columns_of_an_entry_keep_to_the_limits_of_the_core(): void
     {
-        $this->assertSame([], EntryValidator::columns('Dune', 'pt-BR'));
+        $this->assertSame([], EntryValidator::columns('Dune', 'pt-BR', ['en', 'pt-BR']));
 
-        $violations = implode("\n", EntryValidator::columns(str_repeat('x', 501), 'English'));
+        $violations = implode("\n", EntryValidator::columns(str_repeat('x', 501), 'English', ['en', 'it']));
 
         $this->assertStringContainsString('the title is longer than 500 characters', $violations);
-        $this->assertStringContainsString('language "English" is not a language tag', $violations);
+        $this->assertStringContainsString('language "English" is not one this installation declares: en, it', $violations);
     }
 }

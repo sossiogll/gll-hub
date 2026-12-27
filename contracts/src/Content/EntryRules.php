@@ -22,7 +22,7 @@ final class EntryRules
     public const MAX_TRANSLATION_KEY = 255;
     private const LANGUAGE = '/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/';
 
-    /** Whether $language is a tag such as "en" or "pt-BR" that fits the core's column; the core asks it of entries written by hand too. */
+    /** Whether $language is a tag such as "en" or "pt-BR" that fits the core's column. */
     public static function isLanguage(string $language): bool
     {
         return preg_match(self::LANGUAGE, $language) === 1 && strlen($language) <= 12;

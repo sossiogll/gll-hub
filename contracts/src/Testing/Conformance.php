@@ -233,6 +233,9 @@ final class Conformance
             if ($f->type === FieldType::Reference && $f->references === []) {
                 $v[] = "{$where}: reference field \"{$f->key}\" names no content type";
             }
+            if ($f->type === FieldType::Reference && $f->translatable) {
+                $v[] = "{$where}: reference field \"{$f->key}\" is marked translatable, and a link belongs to the whole content";
+            }
         }
     }
 

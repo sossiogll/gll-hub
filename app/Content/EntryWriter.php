@@ -4,99 +4,185 @@ declare(strict_types=1);
 
 namespace App\Content;
 
+use App\Content\Reading\Languages;
+use App\Content\Rules\BodySanitizer;
+use App\Content\Rules\Placement;
+use App\Content\Rules\Slug;
 use App\Models\Entry;
-use Closure;
-use Illuminate\Support\Arr;
-use RuntimeException;
+use App\Models\EntryVersion;
+use Gll\Hub\Contracts\Content\ContentTypeDefinition;
+use Gll\Hub\Contracts\Source\BodyFormat;
+use Gll\Hub\Contracts\Source\ExternalEntry;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
- * Stores an entry that comes from a source, keyed by (instance, external id).
+ * Stores an entry that comes from a source as one version of a content, keyed by (instance, external id).
  *
- * It is an upsert whose two arbiters are unique indexes, not a check: the read
- * below only picks the path, and an insert that loses a race on either index
- * falls back to the other path instead of failing. A native "insert or update"
- * is not used because entries have a second unique key, the slug, and MySQL
- * would then update whichever row collided first, which may be someone else's.
+ * Writers of a content that exists take turns on its header's row. Writers of a new one meet on the unique indexes:
+ * the loser starts again and finds what the winner wrote. The reads before the transaction only pick the path.
  *
- * Only the source's columns are written. `curated`, `author_id` and an existing
- * `slug` (a URL must not move when a title changes) are never touched.
+ * Only the source's columns are written. What a person curates, the author, a language they corrected and an existing
+ * slug (a URL must not move when a title changes) are never touched.
  */
 final class EntryWriter
 {
-    public function __construct(private readonly SlugAllocator $slugs)
-    {
+    public function __construct(
+        private readonly SlugAllocator $slugs,
+        private readonly OriginalVersion $originals,
+        private readonly Languages $languages,
+        private readonly BodySanitizer $sanitizer,
+    ) {
     }
 
-    /**
-     * @param Closure(): array<string, mixed> $values the source-owned attributes; built only when something will be written
-     * @return array{0: int, 1: WriteOutcome} the entry's id and what happened
-     */
-    public function save(int $instanceId, string $externalId, ?string $fingerprint, string $slugBase, Closure $values): array
+    /** @throws VersionRefused */
+    public function save(int $instanceId, ExternalEntry $entry, ContentTypeDefinition $type): StoredVersion
     {
-        $current = $this->current($instanceId, $externalId);
-
-        if ($current === null) {
-            $id = $this->insert($instanceId, $externalId, $slugBase, $values());
-            if ($id !== null) {
-                return [$id, WriteOutcome::Created];
-            }
-            // Another writer created it between our read and our insert; it is there now.
-            $current = $this->current($instanceId, $externalId)
-                ?? throw new RuntimeException("Entry {$externalId} of instance {$instanceId} vanished during its own insert");
-        }
-
-        if ($fingerprint !== null && $current->fingerprint === $fingerprint && $current->deleted_at === null) {
-            return [$current->id, WriteOutcome::Unchanged];
-        }
-
-        Entry::withTrashed()->whereKey($current->id)->toBase()->update(
-            Arr::except($this->columns($instanceId, $externalId, $values()), ['curated', 'created_at', 'source_instance_id', 'external_id']),
+        return LostRace::retry(
+            fn (): StoredVersion => $this->write($instanceId, $entry, $type),
+            "Entry {$entry->externalId} of instance {$instanceId} was not stored",
         );
-
-        return [$current->id, WriteOutcome::Updated];
     }
 
-    private function current(int $instanceId, string $externalId): ?Entry
+    private function write(int $instanceId, ExternalEntry $entry, ContentTypeDefinition $type): StoredVersion
     {
-        return Entry::withTrashed()
+        $known = EntryVersion::withTrashed()
             ->where('source_instance_id', $instanceId)
-            ->where('external_id', $externalId)
-            ->first(['id', 'fingerprint', 'deleted_at']);
+            ->where('external_id', $entry->externalId)
+            ->first(['entry_id', 'language', 'language_corrected']);
+        $entryId = $known?->entry_id ?? $this->entryWithKey($entry);
+
+        $language = $known?->language_corrected ? $known->language : $entry->language;
+        if (! in_array($language, $this->languages->available(), true)) {
+            throw new VersionRefused(VersionRefused::LANGUAGE_NOT_DECLARED, "this installation does not declare the language \"{$language}\"");
+        }
+
+        $texts = $this->texts($entry, $type);
+
+        return DB::transaction(function () use ($instanceId, $entry, $type, $entryId, $language, $texts): StoredVersion {
+            $header = $entryId === null
+                ? new Entry(['type' => $entry->type, 'translation_key' => $entry->translationKey])
+                : Entry::withTrashed()->lockForUpdate()->findOrFail($entryId);
+            $versions = $entryId === null
+                ? new Collection()
+                : EntryVersion::withTrashed()->where('entry_id', $entryId)->get(['id', 'language', 'language_corrected', 'source_instance_id', 'external_id', 'fingerprint', 'is_original', 'original_at_source', 'slug', 'curated', 'deleted_at']);
+            $version = $versions->first(static fn (EntryVersion $v): bool => $v->source_instance_id === $instanceId && $v->external_id === $entry->externalId);
+
+            $this->refuseAnotherContent($header, $entry);
+            // The person may have corrected it since the read above.
+            $language = $version?->language_corrected ? $version->language : $language;
+            $this->refuseTakenLanguage($versions, $version, $language);
+
+            if ($version !== null && $this->isUnchanged($header, $version, $entry, $language)) {
+                return new StoredVersion($header->id, $version->id, WriteOutcome::Unchanged, $version->is_original);
+            }
+
+            $header->forceFill(['deleted_at' => null, 'translation_key' => $header->translation_key ?? $entry->translationKey])->save();
+            if ($entry->original) {
+                // The source says it now: whatever it said of the others before is over.
+                EntryVersion::withTrashed()->where('entry_id', $header->id)->toBase()->update(['original_at_source' => false]);
+            }
+            // Chosen last: the longer it waits to be written, the likelier another writer takes it.
+            $slug = $version?->language === $language
+                ? $version->slug
+                : $this->slugs->free($entry->type, $language, $version->slug ?? Slug::from($entry->slug ?? $entry->title));
+            $versionId = $this->store($version, [
+                'entry_id' => $header->id,
+                'source_instance_id' => $instanceId,
+                'external_id' => $entry->externalId,
+                'language' => $language,
+                'slug' => $slug,
+                'deleted_at' => null,
+            ] + $texts);
+
+            $original = $this->originals->settle($header->id, $versionId) === $versionId;
+            if ($original) {
+                $header->forceFill([
+                    'fields' => Placement::shared($type, $entry->fields),
+                    'published_at' => $entry->publishedAt === null ? null : Carbon::instance($entry->publishedAt)->utc(),
+                ])->save();
+            }
+
+            return new StoredVersion($header->id, $versionId, $version === null ? WriteOutcome::Created : WriteOutcome::Updated, $original);
+        });
     }
 
-    /**
-     * @param array<string, mixed> $values
-     * @return int|null the new id, or null when the entry already exists
-     */
-    private function insert(int $instanceId, string $externalId, string $slugBase, array $values): ?int
+    private function entryWithKey(ExternalEntry $entry): ?int
     {
-        $row = $this->columns($instanceId, $externalId, $values);
-
-        return $this->slugs->claim(
-            $values['type'],
-            $values['language'],
-            $slugBase,
-            static fn (string $slug): int => (int) Entry::query()->insertGetId($row + ['slug' => $slug]),
-            // The other index it can lose on: someone created this very entry since our read.
-            fn (): bool => $this->current($instanceId, $externalId) !== null,
-        );
+        return $entry->translationKey === null
+            ? null
+            : Entry::withTrashed()->where('type', $entry->type)->where('translation_key', $entry->translationKey)->value('id');
     }
 
-    /**
-     * The attributes as the database stores them (JSON encoded, dates in UTC), cast by the model itself.
-     *
-     * @param array<string, mixed> $values
-     * @return array<string, mixed>
-     */
-    private function columns(int $instanceId, string $externalId, array $values): array
+    /** A sync never moves a version to another content. A content that had no key can only gain one that is free. */
+    private function refuseAnotherContent(Entry $header, ExternalEntry $entry): void
     {
-        $entry = (new Entry())->forceFill($values + [
-            'source_instance_id' => $instanceId,
-            'external_id' => $externalId,
-            'deleted_at' => null,
-        ]);
-        $entry->updateTimestamps();
+        if ($header->type !== $entry->type) {
+            throw new VersionRefused(VersionRefused::CONTENT_CHANGED, "it is stored as a {$header->type} and the source now says it is a {$entry->type}");
+        }
 
-        return $entry->getAttributes();
+        $key = $entry->translationKey;
+        if ($key === null || $key === $header->translation_key) {
+            return;
+        }
+        if ($header->translation_key !== null || $this->entryWithKey($entry) !== null) {
+            throw new VersionRefused(VersionRefused::CONTENT_CHANGED, "the source now gives it the translation key \"{$key}\", which is another content");
+        }
+    }
+
+    /** @param Collection<int, EntryVersion> $versions */
+    private function refuseTakenLanguage(Collection $versions, ?EntryVersion $version, string $language): void
+    {
+        $holder = $versions->first(static fn (EntryVersion $v): bool => $v->deleted_at === null && $v->language === $language && $v->id !== $version?->id);
+        if ($holder !== null) {
+            $whose = $holder->isHandWritten() ? 'written here' : "that comes from entry {$holder->external_id} of instance {$holder->source_instance_id}";
+            throw new VersionRefused(VersionRefused::LANGUAGE_TAKEN, "the content already has a version in \"{$language}\", {$whose}");
+        }
+    }
+
+    /** The fingerprint is the source's and may leave out the language, or which one is the original. */
+    private function isUnchanged(Entry $header, EntryVersion $version, ExternalEntry $entry, string $language): bool
+    {
+        return $entry->fingerprint !== null
+            && $version->fingerprint === $entry->fingerprint
+            && $version->language === $language
+            && $version->original_at_source === $entry->original
+            && $version->deleted_at === null
+            && $header->deleted_at === null
+            && $header->translation_key === ($entry->translationKey ?? $header->translation_key);
+    }
+
+    /** @param array<string, mixed> $values */
+    private function store(?EntryVersion $current, array $values): int
+    {
+        $version = $current ?? new EntryVersion();
+        $version->forceFill($values);
+        // The source may send again what is already there: the time of the write is recorded all the same.
+        $version->updateTimestamps();
+        $version->save();
+
+        return $version->id;
+    }
+
+    /** @return array<string, mixed> what the source owns of a version: never `curated`, never the slug */
+    private function texts(ExternalEntry $entry, ContentTypeDefinition $type): array
+    {
+        return [
+            'type' => $entry->type,
+            'title' => $entry->title,
+            'summary' => $entry->summary,
+            'body' => $entry->body !== null && $entry->bodyFormat === BodyFormat::Html
+                ? $this->sanitizer->html($entry->body)
+                : $entry->body,
+            'body_format' => $entry->bodyFormat,
+            'fields' => Placement::translatable($type, $entry->fields),
+            'canonical_url' => $entry->canonicalUrl,
+            'fingerprint' => $entry->fingerprint,
+            'original_at_source' => $entry->original,
+            'published' => $entry->publishedAt !== null,
+            'source_updated_at' => $entry->updatedAt === null ? null : Carbon::instance($entry->updatedAt)->utc(),
+            'synced_at' => Carbon::now('UTC'),
+        ];
     }
 }

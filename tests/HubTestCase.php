@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace Tests;
 
+use App\Content\Rules\Placement;
+use App\Models\Entry;
+use App\Models\EntryVersion;
 use App\Models\SourceInstance;
 use App\Packages\PackageRegistry;
 use App\Sync\SourceSynchronizer;
 use App\Sync\SyncReport;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Fixtures\Book;
 use Tests\Fixtures\LibraryPackage;
 use Tests\Fixtures\Script;
 
@@ -46,6 +50,43 @@ abstract class HubTestCase extends TestCase
         $instance->save();
 
         return $instance;
+    }
+
+    /**
+     * A version written straight in the store, with its content: a new one, or the one that has the same key.
+     *
+     * @param array<string, mixed> $attributes of either of the two
+     */
+    protected function makeVersion(array $attributes): EntryVersion
+    {
+        $type = Book::definition();
+        $attributes += ['type' => 'book', 'language' => 'en', 'title' => ucfirst($attributes['slug']), 'fields' => [], 'curated' => [], 'translation_key' => null, 'published_at' => null];
+        $ofContent = array_flip(['type', 'translation_key', 'published_at', 'author_id']);
+
+        $entry = $attributes['translation_key'] === null ? null : Entry::where('type', $attributes['type'])->firstWhere('translation_key', $attributes['translation_key']);
+        $original = $entry === null;
+        $entry ??= Entry::create([
+            'fields' => Placement::shared($type, $attributes['fields']),
+            'curated' => Placement::shared($type, $attributes['curated']),
+        ] + array_intersect_key($attributes, $ofContent));
+
+        $version = (new EntryVersion())->forceFill([
+            'entry_id' => $entry->id,
+            'type' => $entry->type,
+            'is_original' => $original,
+            'published' => $attributes['published_at'] !== null,
+            'fields' => Placement::translatable($type, $attributes['fields']),
+            'curated' => Placement::translatable($type, $attributes['curated']),
+        ] + array_diff_key($attributes, $ofContent));
+        $version->save();
+
+        return $version;
+    }
+
+    /** The version of an entry of a source. */
+    protected function versionOf(string $externalId): EntryVersion
+    {
+        return EntryVersion::where('external_id', $externalId)->sole();
     }
 
     /** @param list<string>|null $externalIds */
