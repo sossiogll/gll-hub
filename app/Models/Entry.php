@@ -86,6 +86,12 @@ class Entry extends Model implements HasMedia
         return $this->hasMany(EntryReference::class);
     }
 
+    /** @return HasMany<EntryReference, $this> the links other contents have to this one */
+    public function referencedBy(): HasMany
+    {
+        return $this->hasMany(EntryReference::class, 'target_entry_id');
+    }
+
     public function registerMediaCollections(): void
     {
         $this->addMediaCollection(self::THUMBNAIL)->singleFile();

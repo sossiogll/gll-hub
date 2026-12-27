@@ -32,6 +32,14 @@ A sync refuses an entry, and the source ends `partial`, with one of these codes:
 | `language_taken` | the content already has that language, from a person or another source | keep one of the two |
 | `content_changed` | the source now gives it another translation key, or another type | delete the stored entry, or undo it on the source |
 
+In the admin, a content has a tab per declared language, and one it lacks opens as an empty translation beside the
+original. A translation is a draft until it is published, and what it leaves empty shows the original's value. When the
+original's text changes the translation stays online and is marked "to review", until a person confirms it. The list has
+filters for both kinds of work: "Missing in" and "Translations to review".
+
+When a source sends a language a person already translated, the source ends `partial` with `language_taken`. To keep the
+translation, remove that language at the source; to take the source's, put the translation in the bin and sync.
+
 ### Upgrading to headers and versions
 
 The migration `split_entries_into_headers_and_versions` moves the contents, and **there is no way back but a backup**.
