@@ -291,7 +291,7 @@ Chosen while writing the code, where the text above leaves room. Confirmed by So
 
 ## Note, 2026-12-27: what phase 3 had to choose
 
-Waiting for Sossio's confirmation, like the note above.
+Confirmed by Sossio on 2026-12-27, like the note above.
 
 - **A translation can be saved as a draft without the body** the original has, and cannot be published without it. The
   title is always required.
