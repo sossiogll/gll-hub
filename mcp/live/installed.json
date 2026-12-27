@@ -1,0 +1,1 @@
+{ "packages": [{ "name": "acme/library", "extra": { "gllhub": { "package": "Tests\\Fixtures\\LibraryPackage" } } }] }
