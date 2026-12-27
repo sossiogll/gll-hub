@@ -37,6 +37,15 @@ return [
         'per_minute' => (int) env('GLLHUB_API_PER_MINUTE', 300),
     ],
 
+    // What programs may write (ADR 0007).
+    'drafts' => [
+        'max_bytes' => 1024 * 1024,
+        'per_minute' => 60,
+        // Per program: those no person has looked at yet.
+        'max_open' => 50,
+        'token_days' => 90,
+    ],
+
     // Declared, never guessed from the content: the API cannot answer without them.
     'languages' => [
         'default' => env('GLLHUB_DEFAULT_LANGUAGE'),

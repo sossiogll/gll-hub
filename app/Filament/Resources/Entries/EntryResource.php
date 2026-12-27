@@ -92,6 +92,7 @@ class EntryResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->with(['originalVersion.openDraft', 'versions.openDraft']))
             ->columns([
                 TextColumn::make('originalVersion.title')->label('Title')->searchable(query: self::searchTitles(...))->sortable()->limit(60),
                 TextColumn::make('type')
@@ -102,7 +103,7 @@ class EntryResource extends Resource
                     ->label('Languages')
                     ->badge()
                     ->color(static fn (string $state, Entry $record): string => self::stateOf($record->versions->firstWhere('language', $state), $record->originalVersion)['color']),
-                TextColumn::make('originalVersion.sourceInstance.label')->label('Origin')->placeholder('Written by hand'),
+                TextColumn::make('originalVersion.sourceInstance.label')->label('Origin')->placeholder(static fn (Entry $record): string => $record->originalVersion->openDraft === null ? 'Written by hand' : "Written by {$record->originalVersion->openDraft->program}"),
                 TextColumn::make('published_at')->dateTime()->sortable()->placeholder('Not published'),
                 TextColumn::make('originalVersion.synced_at')->label('Synced at')->dateTime()->sortable()->placeholder('Never'),
             ])
@@ -119,6 +120,10 @@ class EntryResource extends Resource
                     ->label('Translations to review')
                     ->toggle()
                     ->query(static fn (Builder $query): Builder => $query->whereHas('versions', static fn (Builder $q): Builder => $q->toReview())),
+                Filter::make('programs')
+                    ->label('Drafts from programs')
+                    ->toggle()
+                    ->query(static fn (Builder $query): Builder => $query->whereHas('versions', static fn (Builder $q): Builder => $q->whereHas('openDraft'))),
                 SelectFilter::make('origin')
                     ->options(static fn (): array => ['hand' => 'Written by hand'] + SourceInstance::query()->orderBy('label')->pluck('label', 'id')->all())
                     ->query(static function (Builder $query, array $data): Builder {
@@ -148,6 +153,7 @@ class EntryResource extends Resource
     public static function stateOf(EntryVersion $version, EntryVersion $original): array
     {
         return match (true) {
+            $version->openDraft !== null => ['label' => "from {$version->openDraft->program}", 'color' => 'info'],
             ! $version->published => ['label' => 'draft', 'color' => 'gray'],
             $version->isToReview($original) => ['label' => 'to review', 'color' => 'warning'],
             $version->is_original => ['label' => 'original', 'color' => 'primary'],

@@ -31,5 +31,8 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('api-v2', fn (Request $request): Limit => Limit::perMinute((int) config('gllhub.api.per_minute'))
             ->by((string) $request->ip()));
+
+        RateLimiter::for('drafts', fn (Request $request): Limit => Limit::perMinute((int) config('gllhub.drafts.per_minute'))
+            ->by('drafts|'.$request->user()?->currentAccessToken()?->getKey()));
     }
 }

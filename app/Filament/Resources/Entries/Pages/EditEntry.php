@@ -21,6 +21,7 @@ use Filament\Actions\ForceDeleteAction;
 use Filament\Actions\RestoreAction;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -66,6 +67,12 @@ class EditEntry extends EditRecord
     {
         return $schema->components([
             View::make('filament.entries.languages')->viewData(fn (): array => ['languages' => $this->languages()]),
+            Callout::make(fn (): string => "Written by {$this->version()->openDraft?->program}")
+                ->description(fn (): string => $this->version()->is_original
+                    ? 'Nobody else sees it until you give it a date. From your first save it is yours, and the program cannot change it.'
+                    : 'Nobody else sees it until you publish it. From your first save it is yours, and the program cannot change it.')
+                ->info()
+                ->visible(fn (): bool => $this->version()->openDraft !== null),
             $this->getFormContentComponent(),
             $this->getRelationManagersContentComponent(),
         ]);
@@ -179,7 +186,7 @@ class EditEntry extends EditRecord
     {
         /** @var Entry $entry */
         $entry = $this->getRecord();
-        $versions = $entry->versions()->get()->keyBy('language');
+        $versions = $entry->versions()->with('openDraft')->get()->keyBy('language');
         // A version may be in a language that is no longer declared: it is still there to be seen.
         $languages = array_unique([...app(Languages::class)->available(), ...$versions->keys()]);
 

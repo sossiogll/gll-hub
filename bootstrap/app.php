@@ -24,6 +24,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ])
     ->withMiddleware(function (Middleware $middleware): void {
         $proxies = env('TRUSTED_PROXIES');
+        // The panel has a login of its own; whoever else lacks a token gets a refusal, not a page.
+        $middleware->redirectGuestsTo(static fn (): ?string => null);
         $middleware->trustProxies(at: $proxies === '*' ? '*' : ($proxies ? explode(',', $proxies) : null));
     })
     ->withExceptions(function (Exceptions $exceptions): void {

@@ -10,6 +10,7 @@ use Gll\Hub\Contracts\Support\Fingerprint;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Spatie\MediaLibrary\HasMedia;
@@ -142,6 +143,12 @@ class EntryVersion extends Model implements HasMedia
     public function sourceInstance(): BelongsTo
     {
         return $this->belongsTo(SourceInstance::class);
+    }
+
+    /** @return HasOne<Draft, $this> what a program wrote here, while no person has taken it over */
+    public function openDraft(): HasOne
+    {
+        return $this->hasOne(Draft::class)->whereNull('taken_over_at');
     }
 
     /** Who holds the files of a Media field shown with this version: itself, or the content. */
