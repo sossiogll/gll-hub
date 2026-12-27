@@ -8,6 +8,7 @@ use App\Content\Reading\Languages;
 use App\Content\Rules\EntryValidator;
 use App\Content\Rules\Placement;
 use App\Content\Rules\Slug;
+use App\Models\Draft;
 use App\Models\Entry;
 use App\Models\EntryVersion;
 use App\Packages\PackageRegistry;
@@ -19,8 +20,8 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
 /**
- * The one way a person writes a content: a new one by hand, a translation, or changes to one of its versions and to
- * what they share.
+ * The one way a content is written by hand: a new one, a translation, or changes to one of its versions and to what
+ * they share. A program writes through here too, but only a draft that is still its own (see Draft).
  *
  * What the person may change follows who owns it. What is hand-written is theirs entirely. Of a version from a source
  * they own the curated values, and the language, which a source can get wrong: the title, the body and every other
@@ -37,26 +38,32 @@ final class EntryEditor
     ) {
     }
 
-    /** @throws InvalidEntry */
-    public function create(string $type, EntryInput $input, ?int $authorId): EntryVersion
+    /**
+     * @param Draft|null $draft what a program is writing; null = a person writes
+     * @throws InvalidEntry
+     */
+    public function create(string $type, EntryInput $input, ?int $authorId, ?Draft $draft = null): EntryVersion
     {
         $definition = $this->definition($type);
-        $this->check($definition, $input, null);
+        $this->check($definition, $input, null, true);
 
         return $this->slugs->claim(
             $definition->key,
             $input->language,
             Slug::from($input->slug ?? $input->title),
-            fn (string $slug): EntryVersion => DB::transaction(function () use ($definition, $input, $authorId, $slug): EntryVersion {
+            fn (string $slug): EntryVersion => DB::transaction(function () use ($definition, $input, $authorId, $draft, $slug): EntryVersion {
                 $entry = new Entry(['type' => $definition->key, 'author_id' => $authorId]);
                 $this->saveHeader($entry, $definition, $input, true);
 
-                return $this->saveVersion(
+                $version = $this->saveVersion(
                     new EntryVersion(['entry_id' => $entry->id, 'type' => $definition->key, 'is_original' => true, 'published' => true]),
                     $definition,
                     $input,
                     $slug,
                 );
+                $draft?->fill(['entry_version_id' => $version->id])->save();
+
+                return $version;
             }),
         );
     }
@@ -104,23 +111,29 @@ final class EntryEditor
         $this->alone($translation, static fn (): ?bool => $translation->delete());
     }
 
-    /** @throws InvalidEntry */
-    public function update(EntryVersion $version, EntryInput $input): EntryVersion
+    /**
+     * @param Draft|null $draft what a program is writing; null = a person writes, and what a program wrote becomes theirs
+     * @throws InvalidEntry
+     * @throws DraftRefused
+     */
+    public function update(EntryVersion $version, EntryInput $input, ?Draft $draft = null): EntryVersion
     {
         $definition = $this->definition($version->type);
-        $this->check($definition, $input, $version);
+        // A program that translates writes a language, not what the whole content shares.
+        $shared = $draft === null || $version->is_original;
+        $this->check($definition, $input, $version, $shared);
 
-        $write = fn (string $slug): EntryVersion => $this->alone($version, function (Entry $entry) use ($version, $definition, $input, $slug): EntryVersion {
-            if ($entry->versions()->where('language', $input->language)->where('id', '!=', $version->id ?? 0)->exists()) {
-                throw new InvalidEntry(["language \"{$input->language}\" already has a version of this content"]);
+        $write = fn (string $slug): EntryVersion => $this->alone($version, function (Entry $entry) use ($version, $definition, $input, $draft, $shared, $slug): EntryVersion {
+            $this->refuseTakenLanguage($entry, $version, $input->language, $draft);
+            if ($shared) {
+                $this->saveHeader($entry, $definition, $input, $entry->isHandWritten());
             }
-
-            $this->saveHeader($entry, $definition, $input, $entry->isHandWritten());
             $this->saveVersion($version, $definition, $input, $slug);
+            $draft?->fill(['entry_version_id' => $version->id])->touch();
             $this->originals->settle($entry->id);
 
             return $version->refresh();
-        });
+        }, $draft);
 
         // A URL is chosen once: it moves only when the person says so, or when the new language already has it.
         $slug = $input->slug === null || ! $version->isHandWritten() ? $version->slug ?? Slug::from($input->title) : Slug::from($input->slug);
@@ -137,18 +150,37 @@ final class EntryEditor
      * @param Closure(Entry): T $write
      * @return T
      * @throws InvalidEntry when the version went to the bin, or came back from it, while the person had it open
+     * @throws DraftRefused when a person got to the program's draft first
      */
-    private function alone(EntryVersion $version, Closure $write): mixed
+    private function alone(EntryVersion $version, Closure $write, ?Draft $draft = null): mixed
     {
-        return DB::transaction(static function () use ($version, $write): mixed {
+        return DB::transaction(static function () use ($version, $write, $draft): mixed {
             $entry = Entry::withTrashed()->lockForUpdate()->findOrFail($version->entry_id);
+            if ($draft?->exists) {
+                DraftRefused::unlessOpen($draft->refresh());
+            }
             $wasInBin = $version->getOriginal('deleted_at') !== null;
             if ($version->exists && EntryVersion::whereKey($version->id)->doesntExist() !== $wasInBin) {
                 throw new InvalidEntry(["the \"{$version->language}\" version was changed meanwhile: open it again"]);
             }
+            if ($draft === null && $version->exists) {
+                Draft::where('entry_version_id', $version->id)->whereNull('taken_over_at')->update(['taken_over_at' => now()]);
+            }
 
             return $write($entry);
         });
+    }
+
+    private function refuseTakenLanguage(Entry $entry, EntryVersion $version, string $language, ?Draft $draft): void
+    {
+        $others = $entry->versions()->where('language', $language)->where('id', '!=', $version->id ?? 0);
+        if ((clone $others)->exists()) {
+            throw $draft === null ? new InvalidEntry(["language \"{$language}\" already has a version of this content"]) : DraftRefused::languageTaken($language);
+        }
+        // A person opens it again and finds what they wrote; a program would write over a refusal.
+        if ($draft !== null && $others->onlyTrashed()->whereNull('source_instance_id')->exists()) {
+            throw DraftRefused::discarded();
+        }
     }
 
     private function definition(string $type): ContentTypeDefinition
@@ -163,14 +195,34 @@ final class EntryEditor
         }
     }
 
-    /** @param EntryVersion|null $version null = a content that does not exist yet */
-    private function check(ContentTypeDefinition $type, EntryInput $input, ?EntryVersion $version): void
+    /** @throws InvalidEntry */
+    private function check(ContentTypeDefinition $type, EntryInput $input, ?EntryVersion $version, bool $shared): void
+    {
+        $violations = $this->violations($type, $input, $version, $shared);
+        if ($violations !== []) {
+            throw new InvalidEntry($violations);
+        }
+    }
+
+    /**
+     * What is wrong with a text, before anything is written.
+     *
+     * @param EntryVersion|null $version null = a content that does not exist yet
+     * @param bool $shared whether it also gives the values the whole content shares
+     * @return list<string>
+     */
+    public function violations(ContentTypeDefinition $type, EntryInput $input, ?EntryVersion $version, bool $shared): array
     {
         $languages = $this->languages->available();
         if ($version === null || $version->isHandWritten()) {
             // What a source gives to the whole content is not the person's to write, nor to forget.
             $ownsContent = $version === null || $version->entry->isHandWritten();
-            $mine = $ownsContent ? $type : $this->withoutTheSources($type);
+            $mine = match (true) {
+                ! $shared => $this->only($type, static fn (Field $f): bool => $f->translatable),
+                $ownsContent => $type,
+                // The values of a language, and the curated ones.
+                default => $this->only($type, static fn (Field $f): bool => $f->translatable || $f->curated),
+            };
             $fields = $ownsContent ? $input->fields : Placement::translatable($type, $input->fields);
             $original = $version?->isTranslationByHand() ? $version->entry->originalVersion : null;
             $violations = [
@@ -185,19 +237,18 @@ final class EntryEditor
             $fields = [];
             $violations = [...EntryValidator::curated($type, $input->curated), ...EntryValidator::language($input->language, $languages)];
         }
-        array_push($violations, ...$this->referenceViolations($type, $fields + $input->curated, $version?->entry_id));
 
-        if ($violations !== []) {
-            throw new InvalidEntry($violations);
-        }
+        return [...$violations, ...$this->referenceViolations($type, $fields + $input->curated, $version?->entry_id)];
     }
 
-    /** The type as the person sees it on a content that comes from a source: the values of a language, and the curated ones. */
-    private function withoutTheSources(ContentTypeDefinition $type): ContentTypeDefinition
+    /**
+     * The type as who writes sees it, without the fields that are not theirs.
+     *
+     * @param Closure(Field): bool $mine
+     */
+    private function only(ContentTypeDefinition $type, Closure $mine): ContentTypeDefinition
     {
-        $mine = array_values(array_filter($type->fields, static fn (Field $f): bool => $f->translatable || $f->curated));
-
-        return new ContentTypeDefinition(key: $type->key, label: $type->label, pluralLabel: $type->pluralLabel, fields: $mine);
+        return new ContentTypeDefinition(key: $type->key, label: $type->label, pluralLabel: $type->pluralLabel, fields: array_values(array_filter($type->fields, $mine)));
     }
 
     /**

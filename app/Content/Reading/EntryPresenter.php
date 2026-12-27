@@ -49,7 +49,7 @@ final class EntryPresenter
             'published_at' => FieldValue::time($version->entry->published_at),
             'updated_at' => FieldValue::time($version->source_updated_at ?? $version->updated_at),
             'fields' => (object) $this->fields($version, $type, $references[$version->entry_id] ?? [], $full, $only),
-            ...($full ? $this->body($version) : []),
+            ...($full ? $this->body($version) + ['original_revision' => $this->revision($version->entry->originalVersion)] : []),
         ])->values()->all();
     }
 
@@ -96,6 +96,12 @@ final class EntryPresenter
         }
 
         return $values;
+    }
+
+    /** What a translation made now says it was made from. A draft is not a reader's to know. */
+    private function revision(?EntryVersion $original): ?string
+    {
+        return $original?->published ? $original->text_hash : null;
     }
 
     /** @return array<string, mixed> */
