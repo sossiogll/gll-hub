@@ -24,7 +24,8 @@ the same address. It needs a token, made in System > Programs, that lasts 90 day
 
 What it writes is **always a draft**: a person reads it in the panel and publishes it. The list shows who wrote it, and has
 the filter "Drafts from programs". From the first save of a person the draft is theirs, and the program is refused; so it is
-for what a person put in the bin. A new token with the same name goes on with the same drafts. The limits are in
+for what a person put in the bin. A new token with the same name goes on with the same drafts. The pages of the panel load
+images only from gllHub itself, so opening a text calls no address written in it. The limits are in
 `config/gllhub.php`, under `drafts`. See [ADR 0007](docs/adr/0007-a-program-writes-drafts-a-person-publishes.md).
 
 ## Contents and languages
