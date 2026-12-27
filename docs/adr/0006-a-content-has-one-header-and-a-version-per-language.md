@@ -239,8 +239,8 @@ Each phase is one pull request into `dev` of its repository.
    and after the migration on the same data; two writers of the same language at once, on MariaDB; each case that stops
    the migration; a corrected language survives a sync.
 3. **Panel: translations.** Rules 3, 4, 7 and 9, the list, the filters, the choice in a conflict.
-4. **Packages.** `article.mentions` and the showcase folder. First the two repositories with a showcase get the new folder beside the old file and a release. Then the
-   new packages are installed. Then the old files go.
+4. **Packages.** `article.mentions` and the showcase folder. First the two repositories with a showcase
+   get the new folder beside the old file and a release. Then the new packages are installed. Then the old files go.
 5. **Site.** The articles of a project, the mentions of an article, the notice of a missing translation.
 
 The write API and the connector that uses it come after, with an ADR of their own.
@@ -252,5 +252,5 @@ Accepting the ADR accepts the recommended answers.
 1. **`article.mentions` beside `article.project`?** Recommended: yes, because "about" and "names" are different things. The
    alternative is one list of projects, and the site no longer knows which one the article is about.
 2. **A translation starts empty, with the original beside it?** Recommended: yes, for the reason above.
-3. **A language that is not declared is refused?** Recommended: yes. The alternative is today's
-   behaviour: a text that shows up on the pages of another language.
+3. **A language that is not declared is refused?** Recommended: yes. The alternative is today's behaviour: a text
+   that shows up on the pages of another language.
