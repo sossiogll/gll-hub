@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Entries;
 
+use App\Content\Reading\Languages;
 use App\Filament\Resources\Entries\Pages\CreateEntry;
 use App\Filament\Resources\Entries\Pages\EditEntry;
 use App\Filament\Resources\Entries\Pages\ListEntries;
+use App\Filament\Resources\Entries\RelationManagers\ReferencedByRelationManager;
 use App\Models\Entry;
+use App\Models\EntryVersion;
 use App\Models\SourceInstance;
 use App\Packages\PackageRegistry;
 use BackedEnum;
@@ -20,6 +23,7 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
@@ -32,8 +36,8 @@ use UnitEnum;
 use function Filament\Support\original_request;
 
 /**
- * Every content of every type, in one resource, one line each whatever its languages. What a type is called and what fields it has come from the
- * registry, so a package adds a type to the admin by being installed.
+ * Every content of every type, in one resource, one line each whatever its languages. What a type is called and what
+ * fields it has come from the registry, so a package adds a type to the admin by being installed.
  */
 class EntryResource extends Resource
 {
@@ -48,7 +52,6 @@ class EntryResource extends Resource
     protected static ?string $modelLabel = 'entry';
 
     protected static ?string $pluralModelLabel = 'entries';
-
 
     public static function getEloquentQuery(): Builder
     {
@@ -95,7 +98,10 @@ class EntryResource extends Resource
                     ->badge()
                     ->formatStateUsing(static fn (string $state): string => app(PackageRegistry::class)->contentType($state)?->label ?? $state)
                     ->toggleable(),
-                TextColumn::make('versions.language')->label('Languages')->badge(),
+                TextColumn::make('versions.language')
+                    ->label('Languages')
+                    ->badge()
+                    ->color(static fn (string $state, Entry $record): string => self::stateOf($record->versions->firstWhere('language', $state), $record->originalVersion)['color']),
                 TextColumn::make('originalVersion.sourceInstance.label')->label('Origin')->placeholder('Written by hand'),
                 TextColumn::make('published_at')->dateTime()->sortable()->placeholder('Not published'),
                 TextColumn::make('originalVersion.synced_at')->label('Synced at')->dateTime()->sortable()->placeholder('Never'),
@@ -103,6 +109,16 @@ class EntryResource extends Resource
             ->defaultSort('updated_at', 'desc')
             ->filters([
                 TrashedFilter::make(),
+                SelectFilter::make('missing')
+                    ->label('Missing in')
+                    ->options(static fn (): array => array_combine(app(Languages::class)->available(), app(Languages::class)->available()))
+                    ->query(static fn (Builder $query, array $data): Builder => blank($data['value'] ?? null)
+                        ? $query
+                        : $query->whereDoesntHave('versions', static fn (Builder $q): Builder => $q->where('language', $data['value']))),
+                Filter::make('review')
+                    ->label('Translations to review')
+                    ->toggle()
+                    ->query(static fn (Builder $query): Builder => $query->whereHas('versions', static fn (Builder $q): Builder => $q->toReview())),
                 SelectFilter::make('origin')
                     ->options(static fn (): array => ['hand' => 'Written by hand'] + SourceInstance::query()->orderBy('label')->pluck('label', 'id')->all())
                     ->query(static function (Builder $query, array $data): Builder {
@@ -122,6 +138,26 @@ class EntryResource extends Resource
                 RestoreAction::make(),
                 ForceDeleteAction::make()->visible(static fn (Entry $record): bool => $record->isHandWritten() && $record->trashed()),
             ]);
+    }
+
+    /**
+     * How a version stands, the same in the list and on its page.
+     *
+     * @return array{label: string|null, color: string}
+     */
+    public static function stateOf(EntryVersion $version, EntryVersion $original): array
+    {
+        return match (true) {
+            ! $version->published => ['label' => 'draft', 'color' => 'gray'],
+            $version->isToReview($original) => ['label' => 'to review', 'color' => 'warning'],
+            $version->is_original => ['label' => 'original', 'color' => 'primary'],
+            default => ['label' => null, 'color' => 'success'],
+        };
+    }
+
+    public static function getRelations(): array
+    {
+        return [ReferencedByRelationManager::class];
     }
 
     /**

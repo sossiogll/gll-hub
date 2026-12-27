@@ -33,6 +33,7 @@ final class EntryFormState
             publishedAt: filled($published) ? Carbon::parse($published, 'UTC') : null,
             fields: FormValues::fields(array_values(array_filter($fields, static fn (Field $f): bool => ! $f->curated)), $data['fields'] ?? []),
             curated: FormValues::fields(array_values(array_filter($fields, static fn (Field $f): bool => $f->curated)), $data['curated'] ?? []),
+            published: (bool) ($data['published'] ?? $current?->published ?? true),
         );
     }
 
@@ -71,6 +72,7 @@ final class EntryFormState
 
         return match (true) {
             str_contains($violation, 'title') => 'data.title',
+            str_starts_with($violation, 'the body') => 'data.body',
             str_starts_with($violation, 'language') => 'data.language',
             default => null,
         };

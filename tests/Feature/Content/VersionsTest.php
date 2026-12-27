@@ -44,12 +44,12 @@ final class VersionsTest extends HubTestCase
     }
 
     /** What a person writes in a language the content lacks. */
-    private function translateByHand(Entry $entry, string $language): EntryVersion
+    private function translateByHand(Entry $entry, string $language, string $title = 'Mine', bool $published = true): EntryVersion
     {
-        $version = new EntryVersion(['entry_id' => $entry->id, 'type' => $entry->type, 'language' => $language, 'slug' => "mine-{$language}", 'title' => 'Mine', 'published' => true]);
-        $version->save();
+        $editor = $this->app->make(EntryEditor::class);
+        $input = new EntryInput(title: $title, slug: null, summary: null, body: null, language: $language, publishedAt: null, fields: [], curated: [], published: $published);
 
-        return $version;
+        return $editor->translate($editor->draft($entry, $language), $input, $entry->originalVersion->text_hash);
     }
 
     private function input(EntryVersion $version, string $language): EntryInput
@@ -230,11 +230,11 @@ final class VersionsTest extends HubTestCase
         $this->list($instance, Entries::book('other'));
         $this->assertTrue($entry->fresh()->trashed());
         $this->assertFalse($mine->fresh()->trashed(), 'what the person wrote stays with its content, out of sight');
-        $this->assertNull($this->getJson('/api/v2/entries/book/mine-it?language=it')->json('title'));
+        $this->assertNull($this->getJson('/api/v2/entries/book/mine?language=it')->json('title'));
 
         $this->list($instance, $this->dune('en'), Entries::book('other'));
         $this->assertFalse($entry->fresh()->trashed());
-        $this->assertSame('Mine', $this->getJson('/api/v2/entries/book/mine-it?language=it')->json('title'));
+        $this->assertSame('Mine', $this->getJson('/api/v2/entries/book/mine?language=it')->json('title'));
     }
 
     public function test_a_content_stays_while_its_source_gives_another_of_its_languages(): void

@@ -6,6 +6,7 @@ namespace App\Content\Reading;
 
 use App\Models\Entry;
 use App\Models\EntryVersion;
+use Closure;
 use Gll\Hub\Contracts\Content\ContentTypeDefinition;
 use Gll\Hub\Contracts\Content\Field;
 use Gll\Hub\Contracts\Content\FieldType;
@@ -13,7 +14,10 @@ use Gll\Hub\Contracts\Source\BodyFormat;
 use Illuminate\Database\Eloquent\Collection;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
-/** Contents as the API serves them, each in one language. What several of them need is read once for the whole page. */
+/**
+ * Contents as the API serves them, each in one language. What a translation leaves empty is the original's, unless that
+ * is a draft. What several contents need is read once for the whole page.
+ */
 final class EntryPresenter
 {
     public function __construct(private readonly ReferenceReader $references)
@@ -36,7 +40,7 @@ final class EntryPresenter
             'type' => $version->type,
             'slug' => $version->slug,
             'title' => $version->title,
-            'summary' => $version->summary,
+            'summary' => self::orOriginal($version, static fn (EntryVersion $v): ?string => $v->summary),
             'language' => $version->language,
             'requested_language' => $language,
             'translation_key' => (string) $version->entry_id,
@@ -78,12 +82,12 @@ final class EntryPresenter
                 continue;
             }
 
-            $holder = $field->translatable ? $version : $version->entry;
-            $value = match ($field->type) {
+            $read = fn (Entry|EntryVersion $holder): mixed => match ($field->type) {
                 FieldType::Media => $this->media($holder, $field),
                 FieldType::Reference => $field->multiple ? ($references[$field->key] ?? []) : ($references[$field->key][0] ?? null),
                 default => FieldValue::shape($field, ($field->curated ? $holder->curated : $holder->fields)[$field->key] ?? null, $full, $copies),
             };
+            $value = $field->translatable ? self::orOriginal($version, $read) : $read($version->entry);
 
             $hasEmptyForm = $field->type === FieldType::Media || $field->type === FieldType::Reference;
             if ($value !== null || $hasEmptyForm) {
@@ -97,10 +101,25 @@ final class EntryPresenter
     /** @return array<string, mixed> */
     private function body(EntryVersion $version): array
     {
+        [$body, $format] = self::orOriginal($version, static fn (EntryVersion $v): ?array => blank($v->body) ? null : [$v->body, $v->body_format]) ?? [null, $version->body_format];
+
         return [
-            'body' => $version->body === null ? null : strtr($version->body, $this->copies($version)),
-            'body_format' => ($version->body_format ?? BodyFormat::Markdown)->value,
+            'body' => $body === null ? null : strtr($body, $this->copies($version)),
+            'body_format' => ($format ?? BodyFormat::Markdown)->value,
         ];
+    }
+
+    /**
+     * @template T
+     * @param Closure(EntryVersion): T $read
+     * @return T
+     */
+    private static function orOriginal(EntryVersion $version, Closure $read): mixed
+    {
+        $value = $read($version);
+        $original = $version->is_original ? null : $version->entry->originalVersion;
+
+        return ($value === null || $value === '' || $value === []) && $original?->published ? $read($original) : $value;
     }
 
     /** @return array<string, mixed>|list<array<string, mixed>>|null one file or none, or a list when the field holds several */
