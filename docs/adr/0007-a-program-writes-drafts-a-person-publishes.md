@@ -2,7 +2,7 @@
 
 Date: 2026-12-27
 
-Status: proposed, waiting for Sossio's decision
+Status: accepted (2026-12-27)
 
 ## Context
 
@@ -129,7 +129,8 @@ A route for drafts, tokens that can do only that, and a draft that becomes the p
 
 ## Decision
 
-Waiting for Sossio.
+Accepted by Sossio on 2026-12-27 ("I accept"), with the recommended answers to the three open questions: a person always
+publishes, in the panel; no new text for a translation already published, for now; tokens last 90 days at most.
 
 ## Consequences
 
@@ -144,7 +145,7 @@ Waiting for Sossio.
    person saving while a program writes; no route of the API that publishes.
 3. **Panel**: the page of the tokens, the origin of a draft, the filter.
 
-## Open questions
+## Questions, answered as recommended (2026-12-27)
 
 1. **Who publishes?** Recommended: always a person, in gllHub's panel. The alternative is the permission to publish.
 2. **Can a program propose a new text for a translation already published?** Recommended: not now. It needs a place to keep
