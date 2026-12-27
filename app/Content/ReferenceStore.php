@@ -10,7 +10,7 @@ use Gll\Hub\Contracts\Source\ExternalRef;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Keeps what an entry refers to. A source says what it refers to (ReferenceResolver turns that into links
+ * Keeps what a content refers to, whatever the language. A source says what it refers to (ReferenceResolver turns that into links
  * between entries); a person picks the entries themselves. Either way a field is replaced whole, and a writer
  * never touches the fields of the other: the source's, and the ones a person curates.
  */
@@ -84,7 +84,10 @@ final class ReferenceStore
     {
         $found = [];
         foreach (EntryReference::where('entry_id', $entryId)->whereNotNull('target_entry_id')->orderBy('field')->orderBy('position')->get(['field', 'target_entry_id']) as $row) {
-            $found[$row->field][] = $row->target_entry_id;
+            // A source may name two languages of one content.
+            if (! in_array($row->target_entry_id, $found[$row->field] ?? [], true)) {
+                $found[$row->field][] = $row->target_entry_id;
+            }
         }
 
         return $found;

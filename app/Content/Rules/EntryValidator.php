@@ -39,19 +39,26 @@ final class EntryValidator
     /**
      * The columns every entry has whatever its type, held to the limits a source's entries are held to.
      *
+     * @param list<string> $languages those the installation declares
      * @return list<string>
      */
-    public static function columns(string $title, string $language): array
+    public static function columns(string $title, string $language, array $languages): array
     {
         $v = [];
         if (mb_strlen($title) > EntryRules::MAX_TITLE) {
             $v[] = 'the title is longer than ' . EntryRules::MAX_TITLE . ' characters';
         }
-        if (! EntryRules::isLanguage($language)) {
-            $v[] = "language \"{$language}\" is not a language tag such as \"en\" or \"pt-BR\"";
-        }
 
-        return $v;
+        return [...$v, ...self::language($language, $languages)];
+    }
+
+    /**
+     * @param list<string> $languages those the installation declares
+     * @return list<string>
+     */
+    public static function language(string $language, array $languages): array
+    {
+        return in_array($language, $languages, true) ? [] : ["language \"{$language}\" is not one this installation declares: " . implode(', ', $languages)];
     }
 
     /**

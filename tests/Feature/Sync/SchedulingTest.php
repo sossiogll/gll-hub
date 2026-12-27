@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Sync;
 
 use App\Models\Entry;
+use App\Models\EntryVersion;
 use App\Models\SyncStatus;
 use App\Sync\DueInstances;
 use App\Sync\SyncSourceInstance;
@@ -150,7 +151,7 @@ final class SchedulingTest extends HubTestCase
 
         $this->artisan('gllhub:sync', ['--all' => true])->assertSuccessful();
 
-        $this->assertSame(['1', '2'], Entry::orderBy('external_id')->pluck('external_id')->map(fn ($id) => (string) $id)->all());
+        $this->assertSame(['1', '2'], EntryVersion::orderBy('external_id')->pluck('external_id')->map(fn ($id) => (string) $id)->all());
     }
 
     public function test_the_sync_command_needs_an_instance_that_exists(): void

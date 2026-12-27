@@ -9,6 +9,7 @@ use App\Content\InvalidEntry;
 use App\Filament\Resources\Entries\EntryForm;
 use App\Filament\Resources\Entries\EntryFormState;
 use App\Filament\Resources\Entries\EntryResource;
+use App\Models\EntryVersion;
 use App\Packages\PackageRegistry;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Schemas\Schema;
@@ -46,10 +47,16 @@ class CreateEntry extends CreateRecord
         $type = $this->definition();
 
         try {
-            return app(EntryEditor::class)->create((string) $this->type, EntryFormState::input($type, $data, null), auth()->id());
+            return app(EntryEditor::class)->create((string) $this->type, EntryFormState::input($type, $data, null), auth()->id())->entry;
         } catch (InvalidEntry $refused) {
             throw EntryFormState::refusal($refused, $type);
         }
+    }
+
+    /** The version the files of translatable fields go to, once it exists. */
+    public function version(): ?EntryVersion
+    {
+        return $this->record?->originalVersion;
     }
 
     private function definition(): ?ContentTypeDefinition

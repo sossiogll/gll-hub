@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Content;
 
-use App\Models\Entry;
+use App\Models\EntryVersion;
 use Gll\Hub\Contracts\Exceptions\InvalidCredentials;
 use Gll\Hub\Contracts\Exceptions\RateLimited;
 use Gll\Hub\Contracts\Http\HttpClient;
@@ -15,10 +15,11 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Psr\Log\LoggerInterface;
+use Spatie\MediaLibrary\HasMedia;
 use Symfony\Component\Mime\MimeTypes;
 
 /**
- * Downloads one file a source pointed at into the entry's media library, so the
+ * Downloads one file a source pointed at into the media library of its content or version, so the
  * site never serves it from the outside service. The file is told apart by its
  * source URL (a custom property): an entry synced again does not download it twice.
  *
@@ -33,7 +34,7 @@ final class ImportRemoteMedia implements ShouldBeEncrypted, ShouldQueue
     public int $tries = 5;
 
     public function __construct(
-        public readonly int $entryId,
+        public readonly int $versionId,
         public readonly RemoteMedia $media,
     ) {
     }
@@ -46,13 +47,13 @@ final class ImportRemoteMedia implements ShouldBeEncrypted, ShouldQueue
 
     public function handle(HttpClient $http, LoggerInterface $logger): void
     {
-        $entry = Entry::find($this->entryId);
-        if ($entry === null) {
+        $holder = $this->holder();
+        if ($holder === null) {
             return;
         }
 
         $url = $this->media->url;
-        foreach ($entry->getMedia($this->media->field) as $existing) {
+        foreach ($holder->getMedia($this->media->field) as $existing) {
             if ($existing->getCustomProperty('source_url') === $url) {
                 return;
             }
@@ -66,14 +67,14 @@ final class ImportRemoteMedia implements ShouldBeEncrypted, ShouldQueue
 
             return;
         } catch (InvalidCredentials) {
-            $logger->warning('Media refused the credentials; skipped', ['entry' => $this->entryId, 'url' => strtok($url, '?#')]);
+            $logger->warning('Media refused the credentials; skipped', ['version' => $this->versionId, 'url' => strtok($url, '?#')]);
 
             return;
         }
 
         $tooBig = strlen($response->body) > (int) config('gllhub.media.max_bytes');
         if (! $response->ok() || $tooBig) {
-            $logger->warning('Media skipped', ['entry' => $this->entryId, 'url' => strtok($url, '?#'), 'status' => $response->status, 'too_big' => $tooBig]);
+            $logger->warning('Media skipped', ['version' => $this->versionId, 'url' => strtok($url, '?#'), 'status' => $response->status, 'too_big' => $tooBig]);
 
             return;
         }
@@ -81,10 +82,22 @@ final class ImportRemoteMedia implements ShouldBeEncrypted, ShouldQueue
         // Readers need the size to keep the page from jumping; what is not an image has none.
         $size = @getimagesizefromstring($response->body) ?: [null, null];
 
-        $entry->addMediaFromString($response->body)
+        $holder->addMediaFromString($response->body)
             ->usingFileName($this->fileName($response->header('content-type')))
             ->withCustomProperties(['source_url' => $url, 'alt' => $this->media->alt, 'width' => $size[0], 'height' => $size[1]])
             ->toMediaCollection($this->media->field);
+    }
+
+    /** Null when the file has no place any more: the version is gone, or it stopped being the one the content follows. */
+    private function holder(): ?HasMedia
+    {
+        $version = EntryVersion::find($this->versionId);
+        if ($version === null || $version->entry->trashed()) {
+            return null;
+        }
+        $holder = $version->holderOf($this->media->field);
+
+        return $holder === $version || $version->is_original ? $holder : null;
     }
 
     private function fileName(?string $contentType): string

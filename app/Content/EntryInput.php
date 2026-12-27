@@ -7,7 +7,7 @@ namespace App\Content;
 use Carbon\CarbonInterface;
 
 /**
- * What a person gives for an entry, in the shape the contract's rules read: scalars for scalar fields, ids for
+ * What a person gives for a content in one language, in the shape the contract's rules read: scalars for scalar fields, ids for
  * Reference fields, no value (null, not an empty string) for a field left blank. Images are not part of it, they
  * go straight to the media library.
  */
@@ -15,7 +15,7 @@ final readonly class EntryInput
 {
     /**
      * @param string|null $slug null = from the title (new entry) or unchanged (existing one)
-     * @param array<string, mixed> $fields the type's fields the source would own
+     * @param array<string, mixed> $fields the type's fields the source would own, translatable or not
      * @param array<string, mixed> $curated the type's curated fields
      */
     public function __construct(

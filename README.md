@@ -14,6 +14,34 @@ The read API is public, with a rate limit (`GLLHUB_API_PER_MINUTE`), and served 
 `GLLHUB_LANGUAGES` and `GLLHUB_DEFAULT_LANGUAGE`; without them it answers 503. See
 [ADR 0003](docs/adr/0003-the-read-api-serves-any-declared-type.md).
 
+A list can be narrowed to what links to one content, by any field and whatever the language of the slug:
+`/entries/article?language=en&refers_to=project/musizeer`.
+
+## Contents and languages
+
+A content is stored once, in `entries`, with one row per language in `entry_versions`. What differs by language (title,
+text, address, the values and files of translatable fields) is the version's; everything else, dates and links included,
+is the content's and follows its original version. See
+[ADR 0006](docs/adr/0006-a-content-has-one-header-and-a-version-per-language.md).
+
+A sync refuses an entry, and the source ends `partial`, with one of these codes:
+
+| Code | Why | What to do |
+| --- | --- | --- |
+| `language_not_declared` | its language is not in `GLLHUB_LANGUAGES` | declare the language, or correct it on the source |
+| `language_taken` | the content already has that language, from a person or another source | keep one of the two |
+| `content_changed` | the source now gives it another translation key, or another type | delete the stored entry, or undo it on the source |
+
+### Upgrading to headers and versions
+
+The migration `split_entries_into_headers_and_versions` moves the contents, and **there is no way back but a backup**.
+
+1. Let the queue empty and stop its worker: image downloads queued by the old code cannot run on the new one.
+2. Back up the database.
+3. Keep every package that has contents installed: only its types say what is translatable.
+4. Run `php artisan migrate`. It first checks everything and, if some rows cannot be moved without losing something, it
+   lists them all and changes nothing.
+
 ## Development
 
 The development stack builds from this checkout and mounts the sources. Clone this repository and `gllhub-packages`

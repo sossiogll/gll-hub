@@ -265,3 +265,26 @@ Found while doing phase 1. A project's `readme` and `docs` are in the header, be
 images found in them travel in the same Media field as those of the showcase text, `images`, which now belongs to a version.
 So the reader looks for the copy of an image in the header, in the version it shows and in the original. A translation
 written in gllHub has no files of its own, and without the original's it would point at the source.
+
+## Note, 2026-12-27: what phase 2 had to choose
+
+Chosen while writing the code, where the text above leaves room. Waiting for Sossio's confirmation.
+
+- **A version remembers what its source said** (`original_at_source`), beside the original in force. Without it, an original
+  the core had to choose could not be told from one the source declared.
+- **A version keeps the hash of its own text** (`text_hash`), so "to review" is a comparison between two columns and the
+  list can filter on it.
+- **When another version becomes the original, its fingerprint is forgotten**, so the next sync writes it again and the
+  header takes its values.
+- **A content without a key can gain a free one.** A source that stops giving a key changes nothing. A different key, or
+  a different type, is `content_changed`.
+- **A corrected language is the one that must be declared.** An entry whose source gives an undeclared language is let in
+  once a person has corrected it.
+- **In the bin goes the header.** When a source gives none of a content's versions, those and the header go; translations
+  written here are not touched, and come back with it.
+- **The migration also stops** on a type that is not installed, because nobody can say what is translatable, and on a
+  language dated in the future while another is already published, because only the content has a date. A draft original
+  with a published translation keeps the translation visible: the header takes the earliest date.
+- **`refers_to` a content that is not there, or not published, is `not_found`**, not an empty list.
+- **A lost race waits a little, at random, before trying again.** Ten writers giving four hundred contents the same title
+  on MariaDB lost 34 of them before this change and lose 12 to 22 now, always with an error.

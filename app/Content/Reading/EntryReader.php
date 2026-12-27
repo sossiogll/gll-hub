@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace App\Content\Reading;
 
-use App\Models\Entry;
+use App\Models\EntryReference;
+use App\Models\EntryVersion;
 use Gll\Hub\Contracts\Content\ContentTypeDefinition;
 use Illuminate\Database\Eloquent\Collection;
 
-/** Finds what the API serves: only what is published, one row per piece of content. */
+/** Finds what the API serves: only what is published, one version per content. */
 final class EntryReader
 {
     public function __construct(private readonly TranslationPreference $preference)
@@ -17,11 +18,15 @@ final class EntryReader
 
     /**
      * @param list<SortKey> $sort
-     * @return array{0: Collection<int, Entry>, 1: int} the page, and the total across pages
+     * @param int|null $refersTo only the contents with a link to this one, by any field
+     * @return array{0: Collection<int, EntryVersion>, 1: int} the page, and the total across pages
      */
-    public function page(string $type, string $language, array $sort, ContentTypeDefinition $definition, int $page, int $perPage): array
+    public function page(string $type, string $language, array $sort, ContentTypeDefinition $definition, int $page, int $perPage, ?int $refersTo = null): array
     {
-        $best = $this->preference->best(Entry::published()->where('type', $type), $language);
+        $best = $this->preference->best($language)->where('entries.type', $type);
+        if ($refersTo !== null) {
+            $best->whereIn('entries.id', EntryReference::where('target_entry_id', $refersTo)->select('entry_id'));
+        }
 
         return [
             EntrySort::apply((clone $best), $definition, $sort)->forPage($page, $perPage)->get(),
@@ -29,22 +34,22 @@ final class EntryReader
         ];
     }
 
-    /** A slug may belong to any translation. The language asked for wins when several pieces of content share it. */
-    public function find(string $type, string $slug, string $language): ?Entry
+    /** A slug may belong to any language. */
+    public function find(string $type, string $slug, string $language): ?EntryVersion
     {
-        $found = Entry::published()
-            ->where('type', $type)
-            ->where('slug', $slug)
-            ->orderByRaw('CASE WHEN language = ? THEN 0 ELSE 1 END', [$language])
-            ->orderBy('id')
-            ->first(['id', 'type', 'translation_key']);
+        $entryId = $this->entryId($type, $slug, $language);
 
-        if ($found === null || $found->translation_key === null) {
-            return $found === null ? null : Entry::find($found->id);
-        }
+        return $entryId === null ? null : $this->preference->best($language)->where('entries.id', $entryId)->first();
+    }
 
-        return $this->preference
-            ->best(Entry::published()->where('type', $type)->where('translation_key', $found->translation_key), $language)
-            ->first();
+    /** The content a slug leads to. The language asked for wins when several contents share it. */
+    public function entryId(string $type, string $slug, string $language): ?int
+    {
+        return EntryVersion::visible()
+            ->where('entry_versions.type', $type)
+            ->where('entry_versions.slug', $slug)
+            ->orderByRaw('CASE WHEN entry_versions.language = ? THEN 0 ELSE 1 END', [$language])
+            ->orderBy('entry_versions.id')
+            ->value('entry_versions.entry_id');
     }
 }

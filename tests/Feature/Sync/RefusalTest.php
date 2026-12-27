@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Sync;
 
 use App\Models\Entry;
+use App\Models\EntryVersion;
 use App\Models\SourceInstance;
 use App\Models\SyncStatus;
 use App\Sync\Console\SyncCommand;
@@ -31,14 +32,14 @@ final class RefusalTest extends HubTestCase
         $instance = $this->makeInstance();
         $this->script->entries['catalog'] = [Entries::book('1', 'Dune')];
         $this->sync($instance);
-        $stored = Entry::sole()->getAttributes();
+        $stored = [Entry::sole()->getAttributes(), EntryVersion::sole()->getAttributes()];
 
         $this->script->entries['catalog'] = [Entries::refused('1', 'the front matter is not valid YAML')];
         $report = $this->sync($instance);
 
         $this->assertSame(0, $report->removed);
         $this->assertSame(0, $report->created + $report->updated + $report->unchanged);
-        $this->assertSame($stored, Entry::sole()->getAttributes());
+        $this->assertSame($stored, [Entry::sole()->getAttributes(), EntryVersion::sole()->getAttributes()]);
         $this->assertSame([SyncReport::REFUSED_BY_SOURCE], array_map(fn ($r) => $r->code, $report->refusals));
     }
 

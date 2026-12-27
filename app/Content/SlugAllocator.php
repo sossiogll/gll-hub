@@ -4,10 +4,8 @@ declare(strict_types=1);
 
 namespace App\Content;
 
-use App\Models\Entry;
+use App\Models\EntryVersion;
 use Closure;
-use Illuminate\Database\UniqueConstraintViolationException;
-use RuntimeException;
 
 /**
  * Picks the first free slug for a type and language: "title", then "title-2"...
@@ -16,12 +14,10 @@ use RuntimeException;
  */
 class SlugAllocator
 {
-    private const ATTEMPTS = 5;
-
     public function free(string $type, string $language, string $base): string
     {
-        // Trashed entries keep their slug: the index still counts them.
-        $taken = Entry::withTrashed()
+        // Versions in the bin keep their slug: the index still counts them.
+        $taken = EntryVersion::withTrashed()
             ->where('type', $type)
             ->where('language', $language)
             ->where(fn ($q) => $q->where('slug', $base)->orWhere('slug', 'like', $base . '-%'))
@@ -41,22 +37,13 @@ class SlugAllocator
      *
      * @template T
      * @param Closure(string): T $store writes with the slug it is given and returns what to hand back
-     * @param Closure(): bool|null $lostElsewhere asked when the store hit a unique index: true = the index was not
-     *                                            the slug's, so choosing again would not help and null is returned
-     * @return T|null
+     * @return T
      */
-    public function claim(string $type, string $language, string $base, Closure $store, ?Closure $lostElsewhere = null): mixed
+    public function claim(string $type, string $language, string $base, Closure $store): mixed
     {
-        for ($attempt = 0; $attempt < self::ATTEMPTS; $attempt++) {
-            try {
-                return $store($this->free($type, $language, $base));
-            } catch (UniqueConstraintViolationException) {
-                if ($lostElsewhere !== null && $lostElsewhere()) {
-                    return null;
-                }
-            }
-        }
-
-        throw new RuntimeException("No free slug for \"{$base}\" after " . self::ATTEMPTS . ' attempts');
+        return LostRace::retry(
+            fn (): mixed => $store($this->free($type, $language, $base)),
+            "No free slug for \"{$base}\"",
+        );
     }
 }

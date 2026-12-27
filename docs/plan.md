@@ -32,6 +32,9 @@ their answers below); the rest still waits.
 
 ### Open
 
+- [ADR 0006](adr/0006-a-content-has-one-header-and-a-version-per-language.md), accepted on 2026-12-27: one header per content and
+  a version per language. The ADR and phase 1 are merged (gll-hub#19, gllhub-packages#11). On 2026-12-27 Sossio asked for
+  all the remaining phases, 2 to 5, up to open pull requests; merging, releasing and installing stay theirs.
 - ADR 0005 proposed and accepted on 2026-11-09: a field can be a group of fields (`FieldType::Group`, contract 1.2.0), for the
   CV's graph that the site's ADR 0003 (accepted 2026-11-09) declares in the file. Sossio chose a new type in the core
   over two lists on the same day. The pull request here (contract 1.2.0 and core) is open, to `dev`; gllhub-packages follows once it is merged.

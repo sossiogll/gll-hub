@@ -44,10 +44,10 @@ class SourceInstance extends Model
         ];
     }
 
-    /** @return HasMany<Entry, $this> */
-    public function entries(): HasMany
+    /** @return HasMany<EntryVersion, $this> */
+    public function versions(): HasMany
     {
-        return $this->hasMany(Entry::class);
+        return $this->hasMany(EntryVersion::class);
     }
 
     /**

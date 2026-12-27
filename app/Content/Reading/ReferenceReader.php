@@ -4,12 +4,11 @@ declare(strict_types=1);
 
 namespace App\Content\Reading;
 
-use App\Models\Entry;
 use App\Models\EntryReference;
 
 /**
- * Resolved references as readers see them: each target in the language asked for when it has it, whichever translation
- * the link was first resolved to. What is unresolved or not published is not listed.
+ * Resolved references as readers see them: each target in the language asked for when it has it. What is unresolved or
+ * not published is not listed.
  */
 final class ReferenceReader
 {
@@ -26,9 +25,14 @@ final class ReferenceReader
         $references = EntryReference::whereIn('entry_id', $entryIds)
             ->whereNotNull('target_entry_id')
             ->orderBy('position')
-            ->get(['entry_id', 'field', 'target_entry_id']);
+            ->get(['entry_id', 'field', 'target_entry_id'])
+            // A source may name two languages of one content.
+            ->unique(static fn (EntryReference $r): string => "{$r->entry_id} {$r->field} {$r->target_entry_id}");
 
-        $targets = $this->targets($references->pluck('target_entry_id')->unique()->all(), $language);
+        $targets = $references->isEmpty() ? collect() : $this->preference->best($language)
+            ->whereIn('entries.id', $references->pluck('target_entry_id')->unique())
+            ->get(['entry_versions.entry_id', 'entry_versions.type', 'entry_versions.slug', 'entry_versions.title'])
+            ->keyBy('entry_id');
 
         $shaped = [];
         foreach ($references as $reference) {
@@ -39,34 +43,5 @@ final class ReferenceReader
         }
 
         return $shaped;
-    }
-
-    /**
-     * @param list<int> $ids
-     * @return array<int, Entry> the row to show for each target id
-     */
-    private function targets(array $ids, string $language): array
-    {
-        if ($ids === []) {
-            return [];
-        }
-
-        $columns = ['id', 'type', 'slug', 'title', 'translation_key'];
-        $targets = Entry::published()->whereIn('id', $ids)->get($columns);
-        $keys = $targets->pluck('translation_key')->filter()->unique()->all();
-
-        $best = [];
-        if ($keys !== []) {
-            foreach ($this->preference->best(Entry::published()->whereIn('translation_key', $keys), $language)->get($columns) as $entry) {
-                $best["{$entry->type} {$entry->translation_key}"] = $entry;
-            }
-        }
-
-        $shown = [];
-        foreach ($targets as $target) {
-            $shown[$target->id] = $best["{$target->type} {$target->translation_key}"] ?? $target;
-        }
-
-        return $shown;
     }
 }

@@ -15,6 +15,7 @@ final readonly class ReadParameters
 {
     private const MAX_PER_PAGE = 100;
     private const DEFAULT_PER_PAGE = 20;
+    private const SLUG = '/^[a-z0-9][a-z0-9.-]*$/';
 
     public function __construct(private Request $request, private ContentTypeDefinition $type)
     {
@@ -82,6 +83,30 @@ final readonly class ReadParameters
         }
 
         return $perPage;
+    }
+
+    /**
+     * @param array<string, ContentTypeDefinition> $types every type the installation declares, by key
+     * @return Address|null null = whatever they refer to
+     */
+    public function refersTo(array $types): ?Address
+    {
+        $refersTo = $this->text('refers_to');
+        if ($refersTo === null) {
+            return null;
+        }
+
+        [$type, $slug] = explode('/', $refersTo, 2) + [1 => ''];
+        if (! isset($types[$type]) || ! self::isSlug($slug)) {
+            throw ApiError::invalid('"refers_to" must be a declared type and a slug, such as "type/slug".');
+        }
+
+        return new Address($type, $slug);
+    }
+
+    public static function isSlug(string $text): bool
+    {
+        return preg_match(self::SLUG, $text) === 1;
     }
 
     private function positive(string $name): ?int
