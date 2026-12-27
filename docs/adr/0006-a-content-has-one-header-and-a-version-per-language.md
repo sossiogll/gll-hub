@@ -268,7 +268,7 @@ written in gllHub has no files of its own, and without the original's it would p
 
 ## Note, 2026-12-27: what phase 2 had to choose
 
-Chosen while writing the code, where the text above leaves room. Waiting for Sossio's confirmation.
+Chosen while writing the code, where the text above leaves room. Confirmed by Sossio on 2026-12-27.
 
 - **A version remembers what its source said** (`original_at_source`), beside the original in force. Without it, an original
   the core had to choose could not be told from one the source declared.
