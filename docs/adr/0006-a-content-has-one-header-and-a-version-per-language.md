@@ -258,3 +258,10 @@ The write API and the connector that uses it come after, with an ADR of their ow
 2. **A translation starts empty, with the original beside it?** Recommended: yes, for the reason above.
 3. **A language that is not declared is refused?** Recommended: yes. The alternative is today's behaviour: a text
    that shows up on the pages of another language.
+
+## Note, 2026-12-27: whose copies the header's text points at
+
+Found while doing phase 1. A project's `readme` and `docs` are in the header, because they are not translatable, but the
+images found in them travel in the same Media field as those of the showcase text, `images`, which now belongs to a version.
+So the reader looks for the copy of an image in the header, in the version it shows and in the original. A translation
+written in gllHub has no files of its own, and without the original's it would point at the source.
