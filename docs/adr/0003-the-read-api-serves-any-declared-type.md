@@ -37,3 +37,9 @@ Serving each type with its own controller was the other option. It gives nicer c
 - A list reads each row's `fields` to shape them, so a type with heavy fields makes heavy pages even without their
   Markdown. `fields` narrows what is served, not what is read. It is fast on today's few hundred rows, and it would be
   the first thing to look at if that changes.
+
+## Amendment, 2026-12-27: a content has a header
+
+[ADR 0006](0006-a-content-has-one-header-and-a-version-per-language.md), accepted on this date, stores a content once, with
+a version per language. The routes and the order of preference among languages stay; a reference will point at the
+content and not at one of its translations, and a list will accept `refers_to`. It applies from its phase 2.
