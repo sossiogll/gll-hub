@@ -155,7 +155,7 @@ publishes, in the panel; no new text for a translation already published, for no
 
 ## Note, 2026-12-27: what the work had to choose
 
-Chosen while writing the code, where the text above leaves room. Waiting for Sossio's confirmation.
+Chosen while writing the code, where the text above leaves room. Confirmed by Sossio on 2026-12-27.
 
 - **A program is the name of its token.** Tokens are renewed, and a new one with the same name goes on with the same
   drafts. If drafts belonged to the single token, a renewal would leave them without anyone who can replace them.
