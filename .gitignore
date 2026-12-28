@@ -12,7 +12,6 @@
 /.vscode
 /.zed
 /auth.json
-/composer.local.json
 /node_modules
 /packages
 /public/build

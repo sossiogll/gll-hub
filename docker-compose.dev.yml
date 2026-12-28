@@ -14,8 +14,9 @@ x-app: &app
       UID: ${HOST_UID:-1000}
       GID: ${HOST_GID:-1000}
   image: gllhub-dev
-  environment:
+  environment: &environment
     XDEBUG_MODE: ${XDEBUG_MODE:-off}
+    GLLHUB_PACKAGE_REPOSITORIES: ${GLLHUB_PACKAGE_REPOSITORIES:-/gllhub-packages/*}
   extra_hosts:
     # Docker Desktop defines it already; on Linux this makes it point at the host.
     - "host.docker.internal:host-gateway"
@@ -27,8 +28,8 @@ services:
   app:
     <<: *app
     environment:
+      <<: *environment
       BOOTSTRAP: "1"
-      XDEBUG_MODE: ${XDEBUG_MODE:-off}
     ports:
       - "${APP_PORT:-8000}:8000"
     depends_on:

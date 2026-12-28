@@ -2,7 +2,6 @@
 .github
 .env
 .env.*
-composer.local.json
 node_modules
 packages
 vendor
