@@ -51,6 +51,27 @@ final class PackageInstallerTest extends InstallationTestCase
         $this->assertContains('--no-plugins', $this->runs[0]['command']);
     }
 
+    public function test_a_package_in_a_folder_counts_as_its_next_release_whatever_its_branch(): void
+    {
+        foreach (['films' => ['dev-main' => '1.x-dev'], 'library' => []] as $name => $aliases) {
+            File::makeDirectory("{$this->path}/sources/{$name}", recursive: true);
+            File::put("{$this->path}/sources/{$name}/composer.json", (string) json_encode(['name' => "acme/{$name}", 'extra' => ['branch-alias' => $aliases]]));
+        }
+        config(['gllhub.packages.repositories' => ["{$this->path}/sources/*", '/nowhere', 'https://packages.example']]);
+
+        $this->installer()->install('acme/films');
+
+        $this->assertSame([
+            ['type' => 'path', 'url' => "{$this->path}/sources/films", 'options' => ['versions' => ['acme/films' => '1.x-dev']]],
+            // Without that promise, Composer goes by the branch.
+            ['type' => 'path', 'url' => "{$this->path}/sources/library"],
+            // Composer says what is wrong with it.
+            ['type' => 'path', 'url' => '/nowhere'],
+            ['type' => 'composer', 'url' => 'https://packages.example'],
+        ], $this->runs[0]['repositories']);
+        $this->assertSame('dev', $this->runs[0]['minimum-stability']);
+    }
+
     public function test_the_queue_is_told_to_start_again(): void
     {
         Cache::forget('illuminate:queue:restart');

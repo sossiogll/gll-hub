@@ -27,16 +27,13 @@ final readonly class Composer
      */
     public function install(string $release, array $packages, array $updating): void
     {
-        $folders = array_values(array_filter($this->repositories, static fn (string $address): bool => str_starts_with($address, '/')));
+        $repositories = array_merge(...array_map(self::repositories(...), $this->repositories));
         File::put("{$release}/composer.json", (string) json_encode([
             'require' => (object) $packages,
             'replace' => $this->core->versions(),
-            'repositories' => array_map(static fn (string $address): array => [
-                'type' => in_array($address, $folders, true) ? 'path' : 'composer',
-                'url' => $address,
-            ], $this->repositories),
+            'repositories' => $repositories,
             // A package read from a folder is on a branch, not on a release.
-            'minimum-stability' => $folders === [] ? 'stable' : 'dev',
+            'minimum-stability' => in_array('path', array_column($repositories, 'type'), true) ? 'dev' : 'stable',
             'prefer-stable' => true,
             'config' => ['prepend-autoloader' => false],
         ], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
@@ -57,6 +54,30 @@ final readonly class Composer
                 default => InstallationProblem::ComposerFailed,
             }, self::reason($result));
         }
+    }
+
+    /**
+     * What Composer reads at an address: a folder that holds packages becomes one for each.
+     *
+     * Composer names what is in a folder after its branch, which no other package asks for. So it is told the release the
+     * package says its main branch leads to.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function repositories(string $address): array
+    {
+        if (! str_starts_with($address, '/')) {
+            return [['type' => 'composer', 'url' => $address]];
+        }
+        $packages = array_map(static function (string $file): array {
+            $package = File::json($file);
+            $next = $package['extra']['branch-alias']['dev-main'] ?? null;
+
+            return ['type' => 'path', 'url' => dirname($file)]
+                + ($next === null ? [] : ['options' => ['versions' => [$package['name'] => $next]]]);
+        }, File::glob("{$address}/composer.json"));
+
+        return $packages === [] ? [['type' => 'path', 'url' => $address]] : $packages;
     }
 
     private static function reason(ProcessResult $result): string
