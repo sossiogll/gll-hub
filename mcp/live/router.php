@@ -14,6 +14,8 @@ use App\Content\EntryInput;
 use App\Models\Draft;
 use App\Models\EntryVersion;
 use App\Models\User;
+use App\Packages\PackageDiscovery;
+use App\Packages\PackageRegistry;
 use Illuminate\Foundation\Bootstrap\RegisterProviders;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -22,7 +24,7 @@ require __DIR__ . '/../../vendor/autoload.php';
 
 $app = require __DIR__ . '/../../bootstrap/app.php';
 $app->beforeBootstrapping(RegisterProviders::class, static fn ($app) => $app['config']->set([
-    'gllhub.packages.installed' => __DIR__ . '/installed.json',
+    'gllhub.packages.path' => '/nonexistent',
     // One file for several requests at once: whoever finds it busy waits, as on MariaDB.
     'database.connections.sqlite.journal_mode' => 'WAL',
     'database.connections.sqlite.busy_timeout' => 5000,
@@ -35,7 +37,9 @@ $input = static fn (EntryVersion $version, array $changes): EntryInput => new En
     'curated' => $version->entry->curated + $version->curated, 'published' => $version->published,
 ]);
 
-$app->booted(static function () use ($input): void {
+$app->booted(static function () use ($app, $input): void {
+    $app->instance(PackageRegistry::class, (new PackageDiscovery(__DIR__ . '/installed.json'))->populate(new PackageRegistry()));
+
     Route::get('/live/new', static function (EntryEditor $editor): array {
         $name = 'dune-' . bin2hex(random_bytes(4));
         $editor->create('book', new EntryInput(

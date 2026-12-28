@@ -23,6 +23,8 @@ x-app: &app
     QUEUE_CONNECTION: redis
   volumes:
     - storage:/app/storage
+    # Only init and the scheduler install packages: what answers a browser cannot write code.
+    - packages:/app/packages:ro
   depends_on: &ready
     init:
       condition: service_completed_successfully
@@ -35,7 +37,10 @@ services:
   init:
     <<: *app
     restart: "no"
-    command: ["sh", "-c", "php artisan migrate --force && php artisan view:cache"]
+    command: ["sh", "-c", "php artisan migrate --force && php artisan gllhub:packages:prepare && php artisan view:cache"]
+    volumes: &installs
+      - storage:/app/storage
+      - packages:/app/packages
     depends_on:
       db:
         condition: service_healthy
@@ -69,6 +74,7 @@ services:
   scheduler:
     <<: *app
     command: ["php", "artisan", "schedule:work"]
+    volumes: *installs
     depends_on: *ready
     healthcheck:
       # [w]: keeps the shell running this check from matching itself.
@@ -108,5 +114,6 @@ services:
 
 volumes:
   storage:
+  packages:
   db:
   redis:

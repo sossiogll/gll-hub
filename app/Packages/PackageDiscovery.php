@@ -43,16 +43,8 @@ final class PackageDiscovery
     /** @return array<string, string> entry point class by Composer package name */
     public function entryPoints(): array
     {
-        if (! is_file($this->installedJson)) {
-            return [];
-        }
-
-        $installed = json_decode((string) file_get_contents($this->installedJson), true);
-        // Composer 2 wraps the list in {"packages": [...]}; Composer 1 wrote the bare list.
-        $packages = is_array($installed) ? ($installed['packages'] ?? $installed) : [];
-
         $found = [];
-        foreach ($packages as $package) {
+        foreach ($this->installed() as $package) {
             $class = $package['extra']['gllhub']['package'] ?? null;
             if (is_string($class) && is_string($package['name'] ?? null)) {
                 $found[$package['name']] = $class;
@@ -61,5 +53,24 @@ final class PackageDiscovery
         ksort($found);
 
         return $found;
+    }
+
+    /** @return array<string, string> version by Composer package name, of the packages and of the libraries they brought */
+    public function versions(): array
+    {
+        return array_column($this->installed(), 'version', 'name');
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function installed(): array
+    {
+        if (! is_file($this->installedJson)) {
+            return [];
+        }
+
+        $installed = json_decode((string) file_get_contents($this->installedJson), true);
+
+        // Composer 2 wraps the list in {"packages": [...]}; Composer 1 wrote the bare list.
+        return is_array($installed) ? ($installed['packages'] ?? $installed) : [];
     }
 }

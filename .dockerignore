@@ -4,6 +4,7 @@
 .env.*
 composer.local.json
 node_modules
+packages
 vendor
 contracts/vendor
 public/build
