@@ -1,0 +1,119 @@
+{
+  "schema": 1,
+  "name": "gllhub",
+  "version": "to-set",
+  "image": "ghcr.io/sossiogll/gllhub-mcp@sha256:to-set",
+  "transport": "stdio",
+  "command": ["/gllhub-mcp"],
+  "env": {
+    "GLLHUB_API_URL": "https://gllhub.example.com/api/v2",
+    "GLLHUB_TOKEN": "placeholder"
+  },
+  "egress": [
+    {
+      "origin": "https://gllhub.example.com",
+      "credential": { "name": "token", "header": "Authorization", "prefix": "Bearer " }
+    }
+  ],
+  "limits": { "timeout_seconds": 20, "max_response_bytes": 262144 },
+  "tools": [
+    {
+      "name": "list_contents",
+      "effect": "read",
+      "audience": "agent",
+      "description": "The published contents of one type, 50 to a page: title, summary, address and the languages each one exists in. A content that lacks the language asked for comes in another one, and \"language\" says which.",
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "language"],
+        "properties": {
+          "type": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "The type of content, as gllHub names it." },
+          "language": { "type": "string", "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$", "description": "Such as en or it." },
+          "page": { "type": "integer", "minimum": 1, "description": "The first one when left out." }
+        }
+      }
+    },
+    {
+      "name": "get_content",
+      "effect": "read",
+      "audience": "agent",
+      "description": "One published content: title, summary, body and the values of the fields asked for. Without \"fields\" it gives the names of those that have a value, not the values. \"original_revision\" is what write_translation needs; when it is null the content cannot be translated.",
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "slug", "language"],
+        "properties": {
+          "type": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "The type of content, as gllHub names it." },
+          "slug": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*$", "description": "Its address, in any language." },
+          "language": { "type": "string", "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$", "description": "Such as en or it. Read a content in its original language before translating it." },
+          "fields": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+            "description": "Only the fields that are needed: all of them can be very long."
+          }
+        }
+      }
+    },
+    {
+      "name": "write_content",
+      "effect": "write",
+      "repeatable": true,
+      "audience": "agent",
+      "description": "Writes the draft of a new content. Nobody sees it until a person publishes it in gllHub. The same type, language and key are always the same draft: call it again with them to correct the text, sending all of it, because it replaces the one before. The answer gives the id of the draft, and says if it was already there. If a person has taken the draft or put it in the bin, stop and say so: do not write it again with another key.",
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "language", "key", "title"],
+        "properties": {
+          "type": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "The type of content, as gllHub names it." },
+          "language": { "type": "string", "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$", "description": "The language of the text, such as en or it." },
+          "key": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 80, "description": "Names this content among the drafts: a few words on its subject, such as backups-at-home. Readers do not see it." },
+          "title": { "type": "string", "minLength": 1 },
+          "slug": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*$", "description": "The address. Made from the title when left out." },
+          "summary": { "type": "string" },
+          "body": { "type": "string", "description": "Markdown, without images: a person adds those." },
+          "fields": { "type": "object", "description": "By name, as the type declares them: get_content shows those of a content that is already there. A reference is an object with type and slug, or a list of them." }
+        }
+      }
+    },
+    {
+      "name": "write_translation",
+      "effect": "write",
+      "repeatable": true,
+      "audience": "agent",
+      "description": "Writes the draft of the translation of a published content. Nobody sees it until a person publishes it in gllHub. The same content and language are always the same draft: call it again to correct the text, sending all of it, because it replaces the one before. The answer gives the id of the draft, and says if it was already there. If the content has that language already, or a person has taken the draft or put it in the bin, stop and say so.",
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "slug_of_original", "revision", "language", "title"],
+        "properties": {
+          "type": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "The type of content, as gllHub names it." },
+          "slug_of_original": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*$", "description": "The address of the content to translate." },
+          "revision": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The original_revision that get_content gave with the text that was translated." },
+          "language": { "type": "string", "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$", "description": "The language of the translation, such as en or it." },
+          "title": { "type": "string", "minLength": 1 },
+          "slug": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*$", "description": "The address of the translation. Made from its title when left out." },
+          "summary": { "type": "string" },
+          "body": { "type": "string", "description": "Markdown, with the images of the original where they were." },
+          "fields": { "type": "object", "description": "Only those that differ by language. What is left out is read from the original." }
+        }
+      }
+    },
+    {
+      "name": "get_draft",
+      "effect": "read",
+      "audience": "agent",
+      "description": "Where a draft is now: \"draft\" can still be corrected, \"taken_over\" is a person's, \"published\" is what readers see, \"discarded\" is in the bin. It does not give the text.",
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", "description": "The id that the tool that wrote the draft gave." }
+        }
+      }
+    }
+  ]
+}

@@ -58,6 +58,38 @@ jobs:
       - name: Contract tests
         run: ../.github/scripts/annotate-failure.sh "Contract tests failed" vendor/bin/phpunit
 
+  # The MCP server against the real API, with invented data.
+  mcp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+          extensions: mbstring, intl, pdo_sqlite, zip, gd, bcmath, exif
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: mcp/go.mod
+          cache-dependency-path: mcp/go.sum
+
+      - name: Its image, and the tests that need nothing else
+        run: |
+          .github/scripts/annotate-failure.sh "MCP tests failed" docker build --target test mcp
+          .github/scripts/annotate-failure.sh "MCP image did not build" docker build mcp
+
+      - name: Install the core
+        run: .github/scripts/annotate-failure.sh "Composer install failed" composer install --no-interaction --prefer-dist
+
+      - name: Tests against the core
+        run: |
+          mcp/live/serve.sh 127.0.0.1:8000 >/tmp/serve.log 2>&1 &
+          timeout 60 sh -c 'until curl -fs -o /dev/null http://127.0.0.1:8000/up; do sleep 1; done' || { tail -n 20 /tmp/serve.log; exit 1; }
+          cd mcp && GLLHUB_LIVE=http://127.0.0.1:8000 ../.github/scripts/annotate-failure.sh "MCP live tests failed" go test -tags live -count=1 ./...
+
   docker:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -69,7 +101,7 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Lint the scripts
-        run: shellcheck docker/app/*.sh .github/scripts/*.sh
+        run: shellcheck docker/app/*.sh .github/scripts/*.sh mcp/live/*.sh
 
       - name: Start the dev stack
         run: |

@@ -28,6 +28,8 @@ for what a person put in the bin. A new token with the same name goes on with th
 images only from gllHub itself, so opening a text calls no address written in it. The limits are in
 `config/gllhub.php`, under `drafts`. See [ADR 0007](docs/adr/0007-a-program-writes-drafts-a-person-publishes.md).
 
+A program that speaks MCP does not need to know the API: [`mcp/`](mcp/README.md) is a server that reads and writes drafts for it.
+
 ## Contents and languages
 
 A content is stored once, in `entries`, with one row per language in `entry_versions`. What differs by language (title,
