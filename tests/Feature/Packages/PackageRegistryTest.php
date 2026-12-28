@@ -149,6 +149,47 @@ final class PackageRegistryTest extends TestCase
         $this->assertStringContainsString('does not implement', $rejected['acme/wrong'][0]);
     }
 
+    public function test_a_package_whose_code_does_not_load_is_refused_and_the_others_stay(): void
+    {
+        $code = [
+            'Acme\\Broken\\Unparsable' => '<?php namespace Acme\Broken; final class Unparsable {{',
+            'Acme\\Broken\\Orphan' => '<?php namespace Acme\Broken; final class Orphan implements \Gll\Hub\Contracts\NotInThisContract {}',
+            'Acme\\Broken\\Explosive' => '<?php throw new \RuntimeException("not today");',
+        ];
+        $files = [];
+        $file = function (string $contents) use (&$files): string {
+            file_put_contents($files[] = (string) tempnam(sys_get_temp_dir(), 'package'), $contents);
+
+            return end($files);
+        };
+        $autoload = static function (string $class) use ($code, $file): void {
+            if (isset($code[$class])) {
+                require $file($code[$class]);
+            }
+        };
+        $entry = static fn (string $name, string $class): array => ['name' => $name, 'extra' => ['gllhub' => ['package' => $class]]];
+
+        spl_autoload_register($autoload);
+        try {
+            $registry = (new PackageDiscovery($file((string) json_encode(['packages' => [
+                $entry('acme/explosive', 'Acme\\Broken\\Explosive'),
+                $entry('acme/library', LibraryPackage::class),
+                $entry('acme/orphan', 'Acme\\Broken\\Orphan'),
+                $entry('acme/unparsable', 'Acme\\Broken\\Unparsable'),
+            ]]))))->populate(new PackageRegistry());
+        } finally {
+            spl_autoload_unregister($autoload);
+            array_map(unlink(...), $files);
+        }
+
+        $this->assertSame(['acme/library'], array_keys($registry->packages()));
+        $reasons = array_column(array_map(fn ($r) => ['name' => $r->name, 'reason' => $r->reasons[0]], $registry->rejected()), 'reason', 'name');
+        $this->assertSame(['acme/explosive', 'acme/orphan', 'acme/unparsable'], array_keys($reasons));
+        $this->assertStringContainsString('not today', $reasons['acme/explosive']);
+        $this->assertStringContainsString('NotInThisContract', $reasons['acme/orphan']);
+        $this->assertStringContainsString('cannot be loaded', $reasons['acme/unparsable']);
+    }
+
     public function test_discovery_without_composer_data_finds_nothing(): void
     {
         $registry = (new PackageDiscovery('/nonexistent/installed.json'))->populate(new PackageRegistry());
