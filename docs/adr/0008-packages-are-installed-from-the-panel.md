@@ -2,7 +2,7 @@
 
 Date: 2026-12-28
 
-Status: proposed (2026-12-28), waiting for Sossio's decision
+Status: accepted (2026-12-28)
 
 ## Context
 
@@ -140,6 +140,14 @@ plugin go away: two ways to install would have to agree.
 
 Composer in a folder of its own, packages on Packagist, installation by the scheduler, one image for everybody.
 
+## Decision
+
+Accepted by Sossio on 2026-12-28 ("I accept"), with the recommended answers to the four open questions: the contract is
+published too, the official packages share one version, the scheduler installs, `composer.local.json` goes away.
+
+It covers the work and the trials on a development computer. Repositories, the Packagist account, pushes, pull requests
+and releases each need a yes of their own.
+
 ## Consequences
 
 - `gllhub/contracts` does not change. `Manifest::$version` stays, because the contract only grows, but the core stops
@@ -160,7 +168,7 @@ Composer in a folder of its own, packages on Packagist, installation by the sche
 
 Not tried yet: the installation run by the scheduler, a cluster, the limits of GitHub for downloads without an account.
 
-## Open questions
+## Questions, answered as recommended (2026-12-28)
 
 1. **Is `gllhub/contracts` published on Packagist too?** Recommended: yes. Installing does not need it, because the core
    already has it, but without it nobody can develop a package in a repository of their own.
