@@ -103,6 +103,9 @@ jobs:
       - name: Lint the scripts
         run: shellcheck docker/app/*.sh .github/scripts/*.sh mcp/live/*.sh
 
+      - name: Test the version of a release
+        run: .github/scripts/test-release-version.sh
+
       - name: Start the dev stack
         run: |
           mkdir ../gllhub-packages
