@@ -166,7 +166,7 @@ docker compose exec scheduler php artisan gllhub:packages                       
 | --- | --- |
 | `GLLHUB_PACKAGES_FROM_PANEL=false` | The panel only shows the packages; they change from the terminal |
 | `GLLHUB_PACKAGES=off` | Starts without packages, to get back in when one breaks gllHub |
-| `GLLHUB_PACKAGE_REPOSITORIES` | Other places to install from beside Packagist, separated by commas: addresses of Composer repositories, or folders such as `/packages/*`. Credentials go in `COMPOSER_AUTH` |
+| `GLLHUB_PACKAGE_REPOSITORIES` | Other places to install from beside Packagist, separated by commas: addresses of Composer repositories, or folders such as `/packages/*`, where a package counts as the release its `dev-main` alias leads to, whatever its branch. Credentials go in `COMPOSER_AUTH` |
 
 ## Production
 

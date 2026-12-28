@@ -15,9 +15,13 @@ for number in $(git log --format=%s "${last:+$last..}HEAD" --not origin/master |
   [ "$(jq -r .baseRefName <<<"$pr")" = dev ] || continue # dev → main carries no change of its own
   kind=$(jq -r '[.labels[].name | select(IN("breaking", "feature", "fix", "chore"))][0] // "chore"' <<<"$pr")
   jq -r '"- \(.title) ([#\(.number)](\(.url)))"' <<<"$pr" >> "$notes/$kind.md"
-  # The "Upgrade notes" section of its description, comments and blank lines left out.
+  # The "Upgrade notes" section of its description, with the headings below it; comments and blank lines left out.
   upgrade=$(jq -r '.body // ""' <<<"$pr" | tr -d '\r' |
-    awk '/^#+[[:space:]]*Upgrade notes/{on=1; next} /^#+[[:space:]]/{on=0} on' |
+    awk '/^```/ {code = !code}
+      {level = !code && match($0, /^#+[[:space:]]/) ? RLENGTH : 0}
+      level && level <= on {on = 0}
+      level && /^#+[[:space:]]+Upgrade notes/ {on = level; next}
+      on' |
     sed -e 's/<!--.*-->//' -e '/<!--/,/-->/d' | sed '/^[[:space:]]*$/d')
   if [ -n "$upgrade" ]; then
     { jq -r '"### \(.title) ([#\(.number)](\(.url)))"' <<<"$pr"; echo; echo "$upgrade"; echo; } >> "$notes/upgrade.md"

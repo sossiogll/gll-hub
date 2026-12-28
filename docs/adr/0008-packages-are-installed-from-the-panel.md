@@ -198,3 +198,18 @@ Waiting for Sossio's confirmation:
 
 Not tried: a cluster, the real Packagist with packages of ours (none is published), the limits of GitHub for downloads
 without an account.
+
+Confirmed by merging the pull request that brought them, on 2026-12-28.
+
+## Note of 2026-12-28: one repository for the packages, considered again
+
+Before the first release Sossio weighed developing each package in its own repository, and decided to keep one.
+
+- **For four**: Packagist needs them anyway, and there would be no copies, no keys and a version for each package.
+- **Against, and decisive**: of the 12 pull requests that changed code, 10 touched two packages or more, nearly always
+  `portfolio`, which declares the fields, and a source that fills them. Apart, each would take two pull requests and two
+  releases, and a wrong field would show only after it is published.
+- One repository with read-only copies is how Laravel, Symfony, Filament and Flysystem publish parts that change together.
+  A repository for each package suits those that live on their own, such as the ones written by others.
+
+It is worth weighing again if the packages stop changing together, or get different authors.
