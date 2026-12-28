@@ -23,16 +23,17 @@ final class PackageDiscovery
     public function populate(PackageRegistry $registry): PackageRegistry
     {
         foreach ($this->entryPoints() as $composerName => $class) {
-            if (! class_exists($class)) {
-                $registry->reject($composerName, ["entry point {$class} does not exist"]);
-            } elseif (! is_subclass_of($class, Package::class)) {
-                $registry->reject($composerName, ["entry point {$class} does not implement " . Package::class]);
-            } else {
-                try {
+            // Loading the class runs the package's file: whatever that throws is a reason, never a page that fails.
+            try {
+                if (! class_exists($class)) {
+                    $registry->reject($composerName, ["entry point {$class} does not exist"]);
+                } elseif (! is_subclass_of($class, Package::class)) {
+                    $registry->reject($composerName, ["entry point {$class} does not implement " . Package::class]);
+                } else {
                     $registry->register(new $class(), $composerName);
-                } catch (Throwable $e) {
-                    $registry->reject($composerName, ["entry point {$class} cannot be created: {$e->getMessage()}"]);
                 }
+            } catch (Throwable $e) {
+                $registry->reject($composerName, ["entry point {$class} cannot be loaded: {$e->getMessage()}"]);
             }
         }
 
