@@ -18,6 +18,9 @@ use Throwable;
  */
 final readonly class PackageInstaller
 {
+    /** The names Composer accepts. One starting with a dash would be an option of its command. */
+    public const NAME = '/^[a-z0-9]([_.-]?[a-z0-9]+)*\/[a-z0-9](([_.]|-{1,2})?[a-z0-9]+)*$/D';
+
     private const CHECK_TIMEOUT = 60;
 
     /** What a release was built from, kept inside it. */
@@ -30,6 +33,9 @@ final readonly class PackageInstaller
     /** Adds a package, or changes its version. Without a version: the newest that fits. Returns the version now in use. */
     public function install(string $package, ?string $version = null): string
     {
+        if (preg_match(self::NAME, $package) !== 1) {
+            throw InstallationFailed::because(InstallationProblem::NotAPackage, "{$package} is not the name of a package.");
+        }
         if (isset($this->core->versions()[$package])) {
             throw InstallationFailed::because(InstallationProblem::NotAPackage, "{$package} is a library of the core, not a gllHub package.");
         }
@@ -95,6 +101,9 @@ final readonly class PackageInstaller
                 $this->folder->discard($this->attempt([...$fit, $package => $version], [])[0]);
                 $fit[$package] = $version;
             } catch (InstallationFailed $e) {
+                if ($e->problem === InstallationProblem::Unreachable) {
+                    throw $e;
+                }
                 $reasons[$package] = $e->getMessage();
             }
         }

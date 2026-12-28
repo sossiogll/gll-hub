@@ -116,9 +116,10 @@ final class PackageInstallerTest extends InstallationTestCase
         $this->assertProblem(InstallationProblem::NotInstalled, fn () => $this->installer()->remove('acme/library'));
     }
 
-    public function test_a_library_of_the_core_is_not_a_package(): void
+    public function test_a_library_of_the_core_or_an_option_is_not_a_package(): void
     {
         $this->assertProblem(InstallationProblem::NotAPackage, fn () => $this->installer()->install('laravel/framework'));
+        $this->assertProblem(InstallationProblem::NotAPackage, fn () => $this->installer()->install('--working-dir=/tmp/x'));
         $this->assertSame([], $this->runs);
     }
 
@@ -219,6 +220,31 @@ final class PackageInstallerTest extends InstallationTestCase
         $this->assertStringContainsString('unreachable', Artisan::output());
         $this->assertSame(['acme/library' => '1.4.0'], $this->inUse());
         $this->assertSame($this->inUse(), $this->wanted());
+    }
+
+    public function test_a_package_nobody_answers_about_is_not_left_out_with_one_that_does_not_fit(): void
+    {
+        $this->installer()->install('acme/films');
+        $this->installer()->install('acme/library');
+        $this->updateTheCore();
+        $this->composerRefuses = [
+            'acme/films' => ['exit' => 2, 'output' => 'does not fit'],
+            'acme/library' => ['exit' => 100, 'output' => 'curl error 6'],
+        ];
+
+        $this->assertProblem(InstallationProblem::Unreachable, fn () => $this->installer()->prepare());
+        $this->assertSame(['acme/films', 'acme/library'], array_keys($this->inUse()));
+        $this->assertSame($this->inUse(), $this->wanted());
+    }
+
+    public function test_starting_without_packages_does_not_depend_on_them(): void
+    {
+        $this->installer()->install('acme/library');
+        $this->updateTheCore();
+        config(['gllhub.packages.enabled' => false]);
+
+        $this->artisan('gllhub:packages:prepare')->assertSuccessful();
+        $this->assertCount(1, $this->runs);
     }
 
     public function test_the_commands_say_how_it_went(): void

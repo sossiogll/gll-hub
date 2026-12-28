@@ -18,6 +18,11 @@ final class PreparePackages extends Command
 
     public function handle(PackageInstaller $installer): int
     {
+        if (! config('gllhub.packages.enabled')) {
+            $this->info('Started without packages: they are prepared at the next start with them.');
+
+            return self::SUCCESS;
+        }
         try {
             foreach ($installer->prepare() as $package => $reason) {
                 $this->warn("Left out {$package}: {$reason}");
