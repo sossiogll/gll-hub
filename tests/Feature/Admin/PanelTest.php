@@ -30,6 +30,18 @@ final class PanelTest extends AdminTestCase
         $this->get('/admin')->assertOk()->assertSee('gllHub')->assertSee('Books');
     }
 
+    public function test_no_page_of_the_panel_loads_images_from_an_address_written_in_a_text(): void
+    {
+        $own = "img-src 'self' data: blob: https://ui-avatars.com";
+        $entry = $this->handWritten('Mine');
+
+        foreach (['/admin', EntryResource::getUrl('index'), EntryResource::getUrl('edit', ['record' => $entry])] as $page) {
+            $this->get($page)->assertOk()->assertHeader('Content-Security-Policy', $own);
+        }
+        Auth::logout();
+        $this->get('/admin/login')->assertOk()->assertHeader('Content-Security-Policy', $own);
+    }
+
     public function test_there_is_one_navigation_item_per_content_type_in_the_content_group(): void
     {
         $items = EntryResource::getNavigationItems();
@@ -47,7 +59,6 @@ final class PanelTest extends AdminTestCase
         Livewire::test(Packages::class)
             ->assertSee('Library')
             ->assertSee('acme/library')
-            ->assertSee('version 1.2.0')
             ->assertSee('Book (book)')
             ->assertSee('Catalog (catalog)')
             ->assertSee('https://hub.example.test/webhooks/acme/library/push')

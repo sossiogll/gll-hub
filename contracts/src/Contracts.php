@@ -14,7 +14,7 @@ namespace Gll\Hub\Contracts;
  */
 final class Contracts
 {
-    public const VERSION = '1.2.0';
+    public const VERSION = '1.3.0';
 
     public static function major(): int
     {

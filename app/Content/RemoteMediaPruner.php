@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Content;
 
 use App\Models\Entry;
+use App\Models\EntryVersion;
 use Gll\Hub\Contracts\Source\RemoteMedia;
 
 /**
@@ -13,23 +14,21 @@ use Gll\Hub\Contracts\Source\RemoteMedia;
  */
 final class RemoteMediaPruner
 {
-    /** @param list<RemoteMedia> $current the complete set the source names now */
-    public function keepOnly(int $entryId, array $current): void
+    /** @param list<RemoteMedia> $current the complete set the source names now for what this version holds */
+    public function keepOnly(StoredVersion $stored, array $current): void
     {
-        $entry = Entry::find($entryId);
-        if ($entry === null) {
-            return;
-        }
-
         $kept = [];
         foreach ($current as $media) {
             $kept["{$media->field} {$media->url}"] = true;
         }
 
-        foreach ($entry->media as $file) {
-            $url = $file->getCustomProperty('source_url');
-            if ($url !== null && ! isset($kept["{$file->collection_name} {$url}"])) {
-                $file->delete();
+        $holders = [EntryVersion::find($stored->versionId), $stored->original ? Entry::find($stored->entryId) : null];
+        foreach (array_filter($holders) as $holder) {
+            foreach ($holder->media as $file) {
+                $url = $file->getCustomProperty('source_url');
+                if ($url !== null && ! isset($kept["{$file->collection_name} {$url}"])) {
+                    $file->delete();
+                }
             }
         }
     }

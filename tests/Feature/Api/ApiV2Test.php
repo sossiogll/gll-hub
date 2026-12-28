@@ -7,8 +7,8 @@ namespace Tests\Feature\Api;
 use App\Content\ImportRemoteMedia;
 use App\Content\ReferenceResolver;
 use App\Content\ReferenceStore;
-use App\Models\Entry;
 use App\Models\EntryReference;
+use App\Models\EntryVersion;
 use Gll\Hub\Contracts\Http\HttpClient;
 use Gll\Hub\Contracts\Source\BodyFormat;
 use Gll\Hub\Contracts\Source\ExternalRef;
@@ -36,12 +36,9 @@ final class ApiV2Test extends HubTestCase
     }
 
     /** @param array<string, mixed> $attributes */
-    private function entry(string $slug, array $attributes = []): Entry
+    private function entry(string $slug, array $attributes = []): EntryVersion
     {
-        $entry = new Entry();
-        $entry->forceFill($attributes + ['type' => 'book', 'slug' => $slug, 'title' => ucfirst($slug), 'published_at' => '2026-01-01 00:00:00'])->save();
-
-        return $entry;
+        return $this->makeVersion($attributes + ['slug' => $slug, 'published_at' => '2026-01-01 00:00:00']);
     }
 
     public function test_languages_are_those_declared(): void
@@ -99,7 +96,7 @@ final class ApiV2Test extends HubTestCase
         $this->entry('draft', ['published_at' => null]);
         Carbon::setTestNow('2026-06-01 00:00:00');
         $this->entry('later', ['published_at' => '2026-07-01 00:00:00']);
-        $this->entry('gone')->delete();
+        $this->entry('gone')->entry->delete();
 
         $this->getJson('/api/v2/entries/book?language=en')->assertOk()->assertJsonPath('meta.total', 0);
         foreach (['draft', 'later', 'gone'] as $slug) {
@@ -242,6 +239,9 @@ final class ApiV2Test extends HubTestCase
             'sort by Markdown' => ['/api/v2/entries/book?language=en&sort=notes'],
             'sort by media' => ['/api/v2/entries/book?language=en&sort=cover'],
             'sort by a reference' => ['/api/v2/entries/book?language=en&sort=related'],
+            'refers to an undeclared type' => ['/api/v2/entries/book?language=en&refers_to=film/dune'],
+            'refers to no slug' => ['/api/v2/entries/book?language=en&refers_to=book'],
+            'refers to a bad slug' => ['/api/v2/entries/book?language=en&refers_to=book/../x'],
             'sort by several values' => ['/api/v2/entries/book?language=en&sort=tags'],
             'a detail with no language' => ['/api/v2/entries/book/dune'],
             'a bad slug' => ['/api/v2/entries/book/Not_A_Slug?language=en'],
@@ -414,12 +414,12 @@ final class ApiV2Test extends HubTestCase
         $targetIt = $this->entry('bersaglio', ['translation_key' => 'a', 'language' => 'it', 'title' => 'Bersaglio']);
         $hidden = $this->entry('hidden', ['published_at' => null]);
         $store = $this->app->make(ReferenceStore::class);
-        $store->replace($from->id, [new ExternalRef('related', type: 'book', slug: 'nowhere')], ['related']);
+        $store->replace($from->entry_id, [new ExternalRef('related', type: 'book', slug: 'nowhere')], ['related']);
         EntryReference::insert([
-            ['entry_id' => $from->id, 'field' => 'related', 'position' => 1, 'target_entry_id' => $target->id],
-            ['entry_id' => $from->id, 'field' => 'related', 'position' => 2, 'target_entry_id' => $hidden->id],
+            ['entry_id' => $from->entry_id, 'field' => 'related', 'position' => 1, 'target_entry_id' => $target->entry_id],
+            ['entry_id' => $from->entry_id, 'field' => 'related', 'position' => 2, 'target_entry_id' => $hidden->entry_id],
         ]);
-        $store->link($from->id, 'sequel', [$target->id]);
+        $store->link($from->entry_id, 'sequel', [$target->entry_id]);
         $this->app->make(ReferenceResolver::class)->resolve();
 
         $english = $this->getJson('/api/v2/entries/book/from?language=en')->json('fields');
@@ -427,8 +427,46 @@ final class ApiV2Test extends HubTestCase
         $this->assertSame(['type' => 'book', 'slug' => 'target', 'title' => 'Target'], $english['sequel']);
 
         $italian = $this->getJson('/api/v2/entries/book/from?language=it')->json('fields');
-        $this->assertSame([['type' => 'book', 'slug' => 'bersaglio', 'title' => 'Bersaglio']], $italian['related'], 'even though the link was resolved to another language');
+        $this->assertSame([['type' => 'book', 'slug' => 'bersaglio', 'title' => 'Bersaglio']], $italian['related'], 'a link points at the content, not at one of its languages');
         $this->assertSame($targetIt->slug, $italian['sequel']['slug']);
+    }
+
+    public function test_a_list_can_be_only_what_refers_to_a_content_named_in_any_language(): void
+    {
+        $target = $this->entry('target', ['translation_key' => 'k']);
+        $this->entry('bersaglio', ['translation_key' => 'k', 'language' => 'it']);
+        $store = $this->app->make(ReferenceStore::class);
+        $store->link($this->entry('by-one-field')->entry_id, 'sequel', [$target->entry_id]);
+        $store->link($this->entry('by-another')->entry_id, 'related', [$target->entry_id]);
+        $store->link($this->entry('hidden', ['published_at' => null])->entry_id, 'related', [$target->entry_id]);
+        $this->entry('unrelated');
+
+        foreach (['refers_to=book/target&language=en', 'refers_to=book/bersaglio&language=it'] as $query) {
+            $response = $this->getJson("/api/v2/entries/book?sort=slug&{$query}")->assertOk();
+            $this->assertSame(['by-another', 'by-one-field'], $response->json('data.*.slug'), $query);
+            $this->assertSame(2, $response->json('meta.total'));
+        }
+    }
+
+    public function test_a_list_of_what_refers_to_something_that_is_not_there_is_not_found_rather_than_empty(): void
+    {
+        $this->entry('draft', ['published_at' => null]);
+
+        $this->getJson('/api/v2/entries/book?language=en&refers_to=book/nowhere')->assertStatus(404)->assertJsonPath('code', 'not_found');
+        $this->getJson('/api/v2/entries/book?language=en&refers_to=book/draft')->assertStatus(404);
+    }
+
+    public function test_a_translation_shows_the_copies_of_the_images_its_original_has(): void
+    {
+        Storage::fake('public');
+        $original = $this->entry('dune', ['translation_key' => 'k', 'body' => '![](https://source.test/a.png)']);
+        $this->entry('duna', ['translation_key' => 'k', 'language' => 'it', 'body' => '![](https://source.test/a.png)']);
+        $original->addMediaFromString('png')->usingFileName('a.png')->withCustomProperties(['source_url' => 'https://source.test/a.png'])->toMediaCollection('scans');
+
+        $body = $this->getJson('/api/v2/entries/book/duna?language=it')->json('body');
+
+        $this->assertStringNotContainsString('source.test', $body);
+        $this->assertStringContainsString('a.png', $body);
     }
 
     public function test_a_single_reference_with_no_target_is_null(): void
@@ -446,7 +484,7 @@ final class ApiV2Test extends HubTestCase
     {
         foreach (range(1, 12) as $i) {
             $entry = $this->entry("e{$i}", ['translation_key' => "k{$i}"]);
-            $this->app->make(ReferenceStore::class)->link($entry->id, 'sequel', [$entry->id]);
+            $this->app->make(ReferenceStore::class)->link($entry->entry_id, 'sequel', [$entry->entry_id]);
         }
         $queries = 0;
         DB::listen(static function () use (&$queries): void {

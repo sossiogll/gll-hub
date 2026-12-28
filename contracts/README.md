@@ -35,6 +35,12 @@ its packages, the exceptions a package may throw on purpose, and the conformance
 content type declares only its own fields. A field is owned by the source (read-only in the admin, overwritten by
 every sync) unless it is `curated: true`, in which case the person owns it and a sync never touches it.
 
+**Languages.** Entries that share a `translationKey` are one content in several languages. What is translatable (title,
+slug, summary, body, and the fields marked `translatable: true`) is kept per language; every other field has one value,
+taken from the original. A source says which entry is the original with `original: true`; when it does not, the core
+takes the only language, or the installation's main one, or the oldest. An entry in a language the installation does not
+declare, or in one the content already has, is refused and reported.
+
 **Instances.** A source can be configured several times (one per repository, one per feed). The context of a call
 merges package-wide settings and credentials with those of the instance being called.
 

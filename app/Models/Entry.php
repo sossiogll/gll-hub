@@ -4,83 +4,74 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Packages\PackageRegistry;
-use Gll\Hub\Contracts\Content\FieldType;
-use Gll\Hub\Contracts\Source\BodyFormat;
-use Illuminate\Database\Eloquent\Builder;
+use App\Models\Concerns\HoldsFieldFiles;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Spatie\MediaLibrary\HasMedia;
-use Spatie\MediaLibrary\InteractsWithMedia;
 
 /**
- * The core's only content table: what comes from a source, what is written by
- * hand, and later what laravel-blog held.
+ * The header of a content: what it is in whatever language it is read. Its texts are in its versions, one per language
+ * (EntryVersion).
  *
- * `fields` holds the values the source owns (a sync overwrites them), `curated`
- * the values the person owns (a sync never touches them). Images live in the media
- * library, one collection per Media field of the type plus `thumbnail`.
+ * `fields` holds the values the source owns (they follow the original version), `curated` the values the person owns (a
+ * sync never touches them); of both, only those of fields that are not translatable. The files of such Media fields
+ * live here too, plus `thumbnail`.
  *
  * @property array<string, mixed> $fields
  * @property array<string, mixed> $curated
  */
 class Entry extends Model implements HasMedia
 {
-    use InteractsWithMedia;
+    use HoldsFieldFiles;
     use SoftDeletes;
 
     public const THUMBNAIL = 'thumbnail';
 
-    protected $fillable = [
-        'type', 'slug', 'title', 'summary', 'body', 'body_format', 'language', 'translation_key',
-        'fields', 'curated', 'canonical_url', 'published_at', 'author_id',
-    ];
+    protected $fillable = ['type', 'translation_key', 'fields', 'curated', 'published_at', 'author_id'];
 
     protected $attributes = [
-        'body_format' => 'markdown',
-        'language' => 'en',
         'fields' => '[]',
         'curated' => '[]',
     ];
+
+    protected static function booted(): void
+    {
+        // The database would cascade to the versions, and leave their files behind.
+        static::forceDeleting(static fn (Entry $entry) => $entry->versions()->withTrashed()->get()->each->forceDelete());
+    }
 
     protected function casts(): array
     {
         return [
             'fields' => 'array',
             'curated' => 'array',
-            'body_format' => BodyFormat::class,
             'published_at' => 'datetime',
-            'source_updated_at' => 'datetime',
-            'synced_at' => 'datetime',
         ];
     }
 
-    /**
-     * What readers may see. An entry dated in the future is not out yet.
-     *
-     * @param Builder<Entry> $query
-     * @return Builder<Entry>
-     */
-    public function scopePublished(Builder $query): Builder
-    {
-        return $query->whereNotNull('published_at')->where('published_at', '<=', now());
-    }
-
-    /**
-     * No source instance = the person owns every column. An entry whose instance was deleted becomes
-     * hand-written too: the content is kept, and nothing is left to overwrite it.
-     */
+    /** The content no longer comes from anywhere: the person owns all of it. */
     public function isHandWritten(): bool
     {
-        return $this->source_instance_id === null;
+        return $this->originalVersion === null || $this->originalVersion->isHandWritten();
     }
 
-    /** @return BelongsTo<SourceInstance, $this> */
-    public function sourceInstance(): BelongsTo
+    /** @return HasMany<EntryVersion, $this> */
+    public function versions(): HasMany
     {
-        return $this->belongsTo(SourceInstance::class);
+        return $this->hasMany(EntryVersion::class);
+    }
+
+    /**
+     * The version the others are translated from. Still there when the content is in the bin.
+     *
+     * @return HasOne<EntryVersion, $this>
+     */
+    public function originalVersion(): HasOne
+    {
+        return $this->hasOne(EntryVersion::class)->withTrashed()->where('is_original', true);
     }
 
     /** @return BelongsTo<User, $this> */
@@ -95,19 +86,15 @@ class Entry extends Model implements HasMedia
         return $this->hasMany(EntryReference::class);
     }
 
+    /** @return HasMany<EntryReference, $this> the links other contents have to this one */
+    public function referencedBy(): HasMany
+    {
+        return $this->hasMany(EntryReference::class, 'target_entry_id');
+    }
+
     public function registerMediaCollections(): void
     {
         $this->addMediaCollection(self::THUMBNAIL)->singleFile();
-
-        // The media library also asks a blank model for its collections.
-        $type = $this->type === null ? null : app(PackageRegistry::class)->contentType($this->type);
-        foreach ($type?->fields ?? [] as $field) {
-            if ($field->type === FieldType::Media) {
-                $collection = $this->addMediaCollection($field->key);
-                if (! $field->multiple) {
-                    $collection->singleFile();
-                }
-            }
-        }
+        $this->addFieldCollections(translatable: false);
     }
 }

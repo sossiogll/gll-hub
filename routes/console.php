@@ -9,3 +9,5 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('gllhub:sync-due')->everyMinute()->withoutOverlapping();
+// Of its own, so an installation does not delay the syncs.
+Schedule::command('gllhub:packages:apply')->everyMinute()->runInBackground();

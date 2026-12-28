@@ -30,3 +30,10 @@ join in every read, for a site with a few hundred rows.
 - Writing `curated` directly, past `EntryEditor`, breaks the rule. `EntryEditor` is the only way a person writes.
 - `translatable` now means something, for fields a source owns too: a package may refuse a translation that changes
   a field that is not translatable.
+
+## Amendment, 2026-12-27: the copies go
+
+[ADR 0006](0006-a-content-has-one-header-and-a-version-per-language.md), accepted on this date, moves shared values to a
+header of the content, the option this ADR rejected. The rule stays: a curated value belongs to the content unless its
+field is translatable. What changed is that a person can now create a translation, so there is more to share than a few
+curated values. Its phase 2 removes `SharedCuration`.

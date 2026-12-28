@@ -2,8 +2,8 @@
 .github
 .env
 .env.*
-composer.local.json
 node_modules
+packages
 vendor
 contracts/vendor
 public/build
@@ -15,3 +15,4 @@ storage/framework/cache/data/*
 storage/framework/sessions/*
 bootstrap/cache/*.php
 tests
+mcp

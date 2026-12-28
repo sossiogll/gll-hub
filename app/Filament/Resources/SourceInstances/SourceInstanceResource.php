@@ -126,7 +126,7 @@ class SourceInstanceResource extends Resource
                     ->label('Last error')
                     ->limit(60)
                     ->tooltip(static fn (TextColumn $column): ?string => strlen((string) $column->getState()) > 60 ? $column->getState() : null),
-                TextColumn::make('entries_count')->label('Entries')->counts('entries')->sortable(),
+                TextColumn::make('versions_count')->label('Entries')->counts('versions')->sortable(),
                 IconColumn::make('enabled')->boolean(),
             ])
             ->defaultSort('label')

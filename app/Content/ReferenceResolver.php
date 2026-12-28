@@ -4,17 +4,18 @@ declare(strict_types=1);
 
 namespace App\Content;
 
-use App\Models\Entry;
 use App\Models\EntryReference;
+use App\Models\EntryVersion;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
- * Points unresolved references at the entries they name. Run after every sync:
+ * Points unresolved references at the contents they name. Run after every sync:
  * a reference to an entry that arrives later in the run, or from another source,
  * is found then. What still has no target stays as it is and is tried again next time.
  *
- * By external id, the target is looked up in the referring entry's own instance;
- * by type and slug, anywhere, preferring the referring entry's language.
+ * What a source names is one version, and any version leads to its content. By external id it is looked up in the
+ * instance the referring content comes from; by type and slug, anywhere, preferring that content's original language.
  */
 final class ReferenceResolver
 {
@@ -26,7 +27,7 @@ final class ReferenceResolver
         $resolved = 0;
 
         EntryReference::unresolved()
-            ->with('entry:id,source_instance_id,language')
+            ->with('entry.originalVersion:id,entry_id,source_instance_id,language')
             ->chunkById(self::CHUNK, function (Collection $references) use (&$resolved): void {
                 $byExternalId = $this->byExternalId($references);
                 $bySlug = $this->bySlug($references);
@@ -45,11 +46,11 @@ final class ReferenceResolver
 
     /**
      * @param array<int, array<string, int>> $byExternalId
-     * @param array<string, array<string, array<int, string>>> $bySlug
+     * @param array<string, array<string, array<string, int>>> $bySlug
      */
     private function target(EntryReference $reference, array $byExternalId, array $bySlug): ?int
     {
-        $from = $reference->entry;
+        $from = $reference->entry?->originalVersion;
         if ($from === null) {
             return null;
         }
@@ -75,16 +76,16 @@ final class ReferenceResolver
     {
         $wanted = [];
         foreach ($references as $reference) {
-            if ($reference->external_id !== null && $reference->entry?->source_instance_id !== null) {
-                $wanted[$reference->entry->source_instance_id][] = $reference->external_id;
+            if ($reference->external_id !== null && $reference->entry?->originalVersion?->source_instance_id !== null) {
+                $wanted[$reference->entry->originalVersion->source_instance_id][] = $reference->external_id;
             }
         }
 
         $found = [];
         foreach ($wanted as $instanceId => $externalIds) {
-            $found[$instanceId] = Entry::where('source_instance_id', $instanceId)
+            $found[$instanceId] = EntryVersion::where('source_instance_id', $instanceId)
                 ->whereIn('external_id', array_unique($externalIds))
-                ->pluck('id', 'external_id')
+                ->pluck('entry_id', 'external_id')
                 ->all();
         }
 
@@ -93,7 +94,7 @@ final class ReferenceResolver
 
     /**
      * @param Collection<int, EntryReference> $references
-     * @return array<string, array<string, array<int, string>>> languages by entry id, by slug, by type
+     * @return array<string, array<string, array<string, int>>> entry id by language, by slug, by type
      */
     private function bySlug(Collection $references): array
     {
@@ -106,19 +107,17 @@ final class ReferenceResolver
 
         $found = [];
         foreach ($wanted as $type => $slugs) {
-            foreach (Entry::where('type', $type)->whereIn('slug', array_unique($slugs))->get(['id', 'slug', 'language']) as $entry) {
-                $found[$type][$entry->slug][$entry->id] = $entry->language;
+            foreach (EntryVersion::where('type', $type)->whereIn('slug', array_unique($slugs))->whereHas('entry', static fn (Builder $q) => $q->withoutTrashed())->get(['entry_id', 'slug', 'language']) as $version) {
+                $found[$type][$version->slug][$version->language] = $version->entry_id;
             }
         }
 
         return $found;
     }
 
-    /** @param array<int, string> $languagesById */
-    private function preferring(array $languagesById, string $language): ?int
+    /** @param array<string, int> $byLanguage */
+    private function preferring(array $byLanguage, string $language): ?int
     {
-        $same = array_search($language, $languagesById, true);
-
-        return $same !== false ? $same : array_key_first($languagesById);
+        return $byLanguage[$language] ?? array_values($byLanguage)[0] ?? null;
     }
 }

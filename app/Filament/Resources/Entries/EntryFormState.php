@@ -8,7 +8,7 @@ use App\Content\EntryInput;
 use App\Content\InvalidEntry;
 use App\Filament\Fields\FieldFactory;
 use App\Filament\Fields\FormValues;
-use App\Models\Entry;
+use App\Models\EntryVersion;
 use Filament\Notifications\Notification;
 use Gll\Hub\Contracts\Content\ContentTypeDefinition;
 use Gll\Hub\Contracts\Content\Field;
@@ -19,7 +19,7 @@ use Illuminate\Validation\ValidationException;
 final class EntryFormState
 {
     /** @param array<string, mixed> $data */
-    public static function input(?ContentTypeDefinition $type, array $data, ?Entry $current): EntryInput
+    public static function input(?ContentTypeDefinition $type, array $data, ?EntryVersion $current): EntryInput
     {
         $fields = $type?->fields ?? [];
         $published = $data['published_at'] ?? null;
@@ -33,6 +33,7 @@ final class EntryFormState
             publishedAt: filled($published) ? Carbon::parse($published, 'UTC') : null,
             fields: FormValues::fields(array_values(array_filter($fields, static fn (Field $f): bool => ! $f->curated)), $data['fields'] ?? []),
             curated: FormValues::fields(array_values(array_filter($fields, static fn (Field $f): bool => $f->curated)), $data['curated'] ?? []),
+            published: (bool) ($data['published'] ?? $current?->published ?? true),
         );
     }
 
@@ -71,6 +72,7 @@ final class EntryFormState
 
         return match (true) {
             str_contains($violation, 'title') => 'data.title',
+            str_starts_with($violation, 'the body') => 'data.body',
             str_starts_with($violation, 'language') => 'data.language',
             default => null,
         };

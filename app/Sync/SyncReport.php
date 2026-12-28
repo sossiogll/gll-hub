@@ -44,6 +44,12 @@ final class SyncReport
         $this->refusals[] = new Refusal(self::REFUSED_BY_RULES, $externalId, $language, $violations);
     }
 
+    /** @param string $code one of VersionRefused's */
+    public function refusedByTheStore(string $code, string $externalId, string $language, string $reason): void
+    {
+        $this->refusals[] = new Refusal($code, $externalId, $language, [$reason]);
+    }
+
     public function refused(): bool
     {
         return $this->refusals !== [];

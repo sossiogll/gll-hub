@@ -23,6 +23,6 @@ abstract class AdminTestCase extends HubTestCase
     /** @param array<string, mixed> $attributes */
     protected function handWritten(string $title, array $attributes = []): Entry
     {
-        return Entry::create($attributes + ['type' => 'book', 'slug' => str($title)->slug()->value(), 'title' => $title, 'fields' => ['isbn' => '1']]);
+        return $this->makeVersion($attributes + ['slug' => str($title)->slug()->value(), 'title' => $title, 'fields' => ['isbn' => '1']])->entry;
     }
 }

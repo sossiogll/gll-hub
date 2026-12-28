@@ -14,6 +14,55 @@ The read API is public, with a rate limit (`GLLHUB_API_PER_MINUTE`), and served 
 `GLLHUB_LANGUAGES` and `GLLHUB_DEFAULT_LANGUAGE`; without them it answers 503. See
 [ADR 0003](docs/adr/0003-the-read-api-serves-any-declared-type.md).
 
+A list can be narrowed to what links to one content, by any field and whatever the language of the slug:
+`/entries/article?language=en&refers_to=project/musizeer`.
+
+### Drafts written by a program
+
+A program can write a new content or a translation with `PUT /api/v2/drafts/{id}`, and ask where it is with a `GET` on
+the same address. It needs a token, made in System > Programs, that lasts 90 days at most and opens nothing else.
+
+What it writes is **always a draft**: a person reads it in the panel and publishes it. The list shows who wrote it, and has
+the filter "Drafts from programs". From the first save of a person the draft is theirs, and the program is refused; so it is
+for what a person put in the bin. A new token with the same name goes on with the same drafts. The pages of the panel load
+images only from gllHub itself, so opening a text calls no address written in it. The limits are in
+`config/gllhub.php`, under `drafts`. See [ADR 0007](docs/adr/0007-a-program-writes-drafts-a-person-publishes.md).
+
+A program that speaks MCP does not need to know the API: [`mcp/`](mcp/README.md) is a server that reads and writes drafts for it.
+
+## Contents and languages
+
+A content is stored once, in `entries`, with one row per language in `entry_versions`. What differs by language (title,
+text, address, the values and files of translatable fields) is the version's; everything else, dates and links included,
+is the content's and follows its original version. See
+[ADR 0006](docs/adr/0006-a-content-has-one-header-and-a-version-per-language.md).
+
+A sync refuses an entry, and the source ends `partial`, with one of these codes:
+
+| Code | Why | What to do |
+| --- | --- | --- |
+| `language_not_declared` | its language is not in `GLLHUB_LANGUAGES` | declare the language, or correct it on the source |
+| `language_taken` | the content already has that language, from a person or another source | keep one of the two |
+| `content_changed` | the source now gives it another translation key, or another type | delete the stored entry, or undo it on the source |
+
+In the admin, a content has a tab per declared language, and one it lacks opens as an empty translation beside the
+original. A translation is a draft until it is published, and what it leaves empty shows the original's value. When the
+original's text changes the translation stays online and is marked "to review", until a person confirms it. The list has
+filters for both kinds of work: "Missing in" and "Translations to review".
+
+When a source sends a language a person already translated, the source ends `partial` with `language_taken`. To keep the
+translation, remove that language at the source; to take the source's, put the translation in the bin and sync.
+
+### Upgrading to headers and versions
+
+The migration `split_entries_into_headers_and_versions` moves the contents, and **there is no way back but a backup**.
+
+1. Let the queue empty and stop its worker: image downloads queued by the old code cannot run on the new one.
+2. Back up the database.
+3. Keep every package that has contents installed: only its types say what is translatable.
+4. Run `php artisan migrate`. It first checks everything and, if some rows cannot be moved without losing something, it
+   lists them all and changes nothing.
+
 ## Development
 
 The development stack builds from this checkout and mounts the sources. Clone this repository and `gllhub-packages`
@@ -38,8 +87,14 @@ docker compose -f docker-compose.dev.yml exec app php artisan make:filament-user
 prompts), so the core has no command of its own for it. To type less, `export COMPOSE_FILE=docker-compose.dev.yml`
 and drop the `-f`.
 
-The admin draws everything from the installed packages. With none (see "Add packages") the Content and Sources menus
-are empty and System > Packages says so. Syncs run on the `queue` service (Horizon); "Sync now" only queues them.
+The stack reads packages from the sibling folder, so a change to one applies at once. Install the ones you need:
+
+```sh
+docker compose -f docker-compose.dev.yml exec scheduler php artisan gllhub:packages:install gllhub/portfolio
+```
+
+The admin draws everything from the installed packages. With none the Content and Sources menus are empty and
+System > Packages says so. Syncs run on the `queue` service (Horizon); "Sync now" only queues them.
 
 | Service | URL |
 | --- | --- |
@@ -87,16 +142,31 @@ Map the project root on your machine to `/app` in the container:
 
 ## Add packages
 
-The core's `composer.json` names no package. An instance lists its own in `composer.local.json`, which is
-git-ignored and merged by `wikimedia/composer-merge-plugin`:
+The image names no package: an instance installs its own, at any time and without building anything
+([ADR 0008](docs/adr/0008-packages-are-installed-from-the-panel.md)). **System > Packages** in the panel searches
+[Packagist](https://packagist.org), installs, changes version and removes; it asks for your password, and the `scheduler`
+does the work within a minute. The same from a terminal:
 
 ```sh
-cp composer.local.json.example composer.local.json
-docker compose -f docker-compose.dev.yml exec app composer update gllhub/portfolio gllhub/medium
+docker compose exec scheduler php artisan gllhub:packages:install acme/library        # the newest version that fits
+docker compose exec scheduler php artisan gllhub:packages:install acme/library:1.2.0  # that one
+docker compose exec scheduler php artisan gllhub:packages:remove acme/library
+docker compose exec scheduler php artisan gllhub:packages                             # what is there, and what was refused
 ```
 
-The example points at `/gllhub-packages` inside the container, the sibling repository. `composer update` also
-rewrites `composer.lock`; do not commit that change.
+- **Installing a package is trusting it:** it runs inside gllHub, where it can read and change everything.
+- A package that does not fit, does not load or breaks the contract is refused, and the ones in use stay as they were. No
+  container has to restart.
+- Nothing updates by itself. After an update of gllHub, `init` prepares the same versions again; a package that no longer
+  fits is left out, with its reason, and comes back when a version that fits is installed.
+- Packages live in the `packages` volume, which only `init` and `scheduler` can write. What was asked for is in the
+  database, so a lost volume is built again at the next start.
+
+| Setting | Meaning |
+| --- | --- |
+| `GLLHUB_PACKAGES_FROM_PANEL=false` | The panel only shows the packages; they change from the terminal |
+| `GLLHUB_PACKAGES=off` | Starts without packages, to get back in when one breaks gllHub |
+| `GLLHUB_PACKAGE_REPOSITORIES` | Other places to install from beside Packagist, separated by commas: addresses of Composer repositories, or folders such as `/packages/*`. Credentials go in `COMPOSER_AUTH` |
 
 ## Production
 
@@ -118,7 +188,8 @@ docker compose exec app php artisan make:filament-user
 The `init` service migrates the database and exits; `app`, `queue` (Horizon) and `scheduler` start after it has
 succeeded and the database and Redis are healthy. The application listens on port 8080 over plain HTTP
 (`GLLHUB_PORT` changes the published port): put a reverse proxy that terminates TLS in front of it and list its
-address in `TRUSTED_PROXIES`. Uploaded files and logs live in the `storage` volume, the database in `db`.
+address in `TRUSTED_PROXIES`. Uploaded files and logs live in the `storage` volume, the packages in `packages`, the
+database in `db`.
 
 To upgrade, set `GLLHUB_VERSION=1.2.3` in `.env` and run `docker compose pull && docker compose up -d`; `init` runs
 the new migrations before the new containers start. To go back, set the previous version (migrations are not
@@ -127,31 +198,6 @@ reverted).
 The image runs [FrankenPHP](https://frankenphp.dev) in classic mode: one process, built on Caddy, that serves Laravel
 and Filament without an extra package, where php-fpm would add nginx and a process supervisor. It runs as a non-root
 user, with OPcache on and Xdebug absent.
-
-### An instance image with packages
-
-The published image names no package. An instance adds its own on top of it, from a `composer.local.json` (same format
-as in development, with `path` or `vcs` repositories) next to a `Dockerfile`:
-
-```dockerfile
-FROM ghcr.io/sossiogll/gllhub:1.2.3
-
-USER root
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
-RUN apt-get update && apt-get install -y --no-install-recommends git unzip && rm -rf /var/lib/apt/lists/*
-COPY composer.local.json /app/composer.local.json
-# Add `COPY packages /packages` first when composer.local.json has a path repository.
-# A private repository needs credentials: RUN --mount=type=secret,id=composer_auth,target=/root/.composer/auth.json ...
-RUN CACHE_STORE=array SESSION_DRIVER=array QUEUE_CONNECTION=sync \
-    composer update 'gllhub/*' --no-dev --optimize-autoloader --prefer-dist --no-interaction
-USER app
-```
-
-Build and publish it wherever you like, and run it with `GLLHUB_IMAGES` and `GLLHUB_VERSION` pointing at it:
-
-```sh
-docker build -t registry.example.com/mysite/gllhub:1.2.3 .
-```
 
 ## Tests
 

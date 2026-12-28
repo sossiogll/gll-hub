@@ -4,34 +4,31 @@ declare(strict_types=1);
 
 namespace App\Content\Reading;
 
-use App\Models\Entry;
+use App\Models\EntryVersion;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 
-/**
- * Which row stands for a piece of content in a language: the one asked for, then the main one, then a fixed order.
- * Rows without a translation key each stand for themselves.
- */
+/** Which version stands for a content in a language: the one asked for, then the main one, then the original. */
 final class TranslationPreference
 {
     public function __construct(private readonly Languages $languages)
     {
     }
 
-    /**
-     * @param Builder<Entry> $candidates
-     * @return Builder<Entry> one entry per piece of content
-     */
-    public function best(Builder $candidates, string $requested): Builder
+    /** @return Builder<EntryVersion> one visible version per content, joined to its header */
+    public function best(string $requested): Builder
     {
-        $ranked = (clone $candidates)->toBase()
-            ->select('id')
-            ->selectRaw(
-                'ROW_NUMBER() OVER (PARTITION BY translation_key, CASE WHEN translation_key IS NULL THEN id END'
-                . ' ORDER BY CASE WHEN language = ? THEN 0 WHEN language = ? THEN 1 ELSE 2 END, id) AS preference',
-                [$requested, $this->languages->default()],
-            );
+        $main = $this->languages->default();
 
-        return Entry::query()->whereIn('id', DB::query()->fromSub($ranked, 'ranked')->where('preference', 1)->select('id'));
+        return EntryVersion::visible()->where('entry_versions.id', '=', static fn (QueryBuilder $best) => $best
+            ->select('candidate.id')
+            ->from('entry_versions as candidate')
+            ->whereColumn('candidate.entry_id', 'entries.id')
+            ->whereNull('candidate.deleted_at')
+            ->where('candidate.published', true)
+            ->orderByRaw('CASE WHEN candidate.language = ? THEN 0 WHEN candidate.language = ? THEN 1 ELSE 2 END', [$requested, $main])
+            ->orderByDesc('candidate.is_original')
+            ->orderBy('candidate.id')
+            ->limit(1));
     }
 }

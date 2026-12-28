@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Sync;
 
 use App\Models\Entry;
+use App\Models\EntryVersion;
 use Gll\Hub\Contracts\Exceptions\Unavailable;
 use Gll\Hub\Contracts\Source\Cursor;
 use Gll\Hub\Contracts\Source\SyncBatch;
@@ -22,7 +23,7 @@ final class RemovalTest extends HubTestCase
     /** @return list<string> */
     private function live(): array
     {
-        return Entry::orderBy('external_id')->pluck('external_id')->map(fn ($id) => (string) $id)->all();
+        return EntryVersion::orderBy('external_id')->pluck('external_id')->map(fn ($id) => (string) $id)->all();
     }
 
     public function test_a_source_that_lists_everything_removes_what_it_stops_listing(): void
@@ -36,7 +37,8 @@ final class RemovalTest extends HubTestCase
 
         $this->assertSame(1, $report->removed);
         $this->assertSame(['1', '2'], $this->live());
-        $this->assertSame(['3'], Entry::onlyTrashed()->pluck('external_id')->all(), 'soft-deleted, not gone');
+        $this->assertSame(['3'], EntryVersion::onlyTrashed()->pluck('external_id')->all(), 'soft-deleted, not gone');
+        $this->assertSame(1, Entry::onlyTrashed()->count(), 'a content goes with its last version');
     }
 
     public function test_a_source_that_lists_only_the_latest_never_removes_on_absence(): void
@@ -80,7 +82,7 @@ final class RemovalTest extends HubTestCase
 
         $this->assertSame(0, $report->removed);
         $this->assertSame(['1'], $this->live());
-        $this->assertSame('Book 1', Entry::sole()->title);
+        $this->assertSame('Book 1', EntryVersion::sole()->title);
     }
 
     public function test_removal_is_limited_to_the_instance_that_was_synced(): void
@@ -94,8 +96,8 @@ final class RemovalTest extends HubTestCase
         $this->lists('catalog', ['1']);
         $this->sync($first);
 
-        $this->assertSame(1, Entry::where('source_instance_id', $first->id)->count());
-        $this->assertSame(2, Entry::where('source_instance_id', $second->id)->count());
+        $this->assertSame(1, EntryVersion::where('source_instance_id', $first->id)->count());
+        $this->assertSame(2, EntryVersion::where('source_instance_id', $second->id)->count());
     }
 
     public function test_an_incremental_source_removes_what_the_batch_names_and_nothing_else(): void
@@ -138,7 +140,7 @@ final class RemovalTest extends HubTestCase
 
         $this->assertSame(1, $report->updated);
         $this->assertSame(0, $report->removed);
-        $this->assertSame(['Fresh title', 'Book 2'], Entry::orderBy('external_id')->pluck('title')->all());
+        $this->assertSame(['Fresh title', 'Book 2'], EntryVersion::orderBy('external_id')->pluck('title')->all());
     }
 
     public function test_named_entries_fall_back_to_a_full_sync_when_the_source_cannot_fetch_one(): void

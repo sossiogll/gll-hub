@@ -93,9 +93,56 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # After the image: a tag says what was published.
+  # The MCP server: same versions, its own image.
+  mcp:
+    needs: version
+    if: github.ref == 'refs/heads/dev' || needs.version.outputs.version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}-mcp
+          flavor: latest=false
+          tags: |
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
+            type=raw,value=latest,enable=${{ needs.version.outputs.version != '' }}
+            type=raw,value=${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.version != '' }}
+          labels: |
+            org.opencontainers.image.version=${{ needs.version.outputs.version || 'dev' }}
+
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: mcp
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=mcp
+          cache-to: type=gha,mode=max,scope=mcp
+
+  # After the images: a tag says what was published.
   release:
-    needs: [version, image]
+    needs: [version, image, mcp]
     if: needs.version.outputs.version != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -111,6 +158,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
           DIGEST: ${{ needs.image.outputs.digest }}
+          MCP_DIGEST: ${{ needs.mcp.outputs.digest }}
         run: |
           section() { if [ -s "notes/$1.md" ]; then printf '## %s\n\n' "$2"; cat "notes/$1.md"; echo; fi; }
           {
@@ -119,6 +167,6 @@ jobs:
             section feature "Features"
             section fix "Fixes"
             section chore "Other changes"
-            printf '## Image\n\n%s:%s (%s)\n' "$IMAGE" "$VERSION" "$DIGEST"
+            printf '## Images\n\n%s:%s (%s)\n%s-mcp:%s (%s)\n' "$IMAGE" "$VERSION" "$DIGEST" "$IMAGE" "$VERSION" "$MCP_DIGEST"
           } > notes.md
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "gllHub $VERSION" --notes-file notes.md
