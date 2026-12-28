@@ -177,3 +177,24 @@ Not tried yet: the installation run by the scheduler, a cluster, the limits of G
 3. **Does the scheduler install?** Recommended: yes. The alternative is a service of its own: no wait of up to a minute,
    and one more process always on.
 4. **Does `composer.local.json` go away?** Recommended: yes, replaced by the command and the setting of the repositories.
+
+## Note of 2026-12-28: phases 1, 3, 4 and 5 are written
+
+Tried on a development computer with the production image, a real Composer, MariaDB and Redis, and a stand-in for Packagist.
+The scheduler installed, changed and removed packages, with no container restarted; the panel showed the outcome.
+
+- An update of the core without a network kept every package, from Composer's cache. One with contract 2.0 left all of them
+  out, each with its reason, and going back to the core of before brought them back.
+- A lost volume was built again at the next start, and `GLLHUB_PACKAGES=off` started gllHub without packages.
+
+Waiting for Sossio's confirmation:
+
+1. **Installing without a version takes the newest that fits** and stays at it. The other packages do not change version,
+   unless the new one needs it.
+2. **A package that only came with another one has no buttons**: it goes away with the one that needs it.
+3. **The search covers Packagist only.** A package from another place is installed by writing its name.
+4. **Five attempts a minute** at the password.
+5. **The release before the one in use is kept on disk, but no button goes back to it**: one installs the older version.
+
+Not tried: a cluster, the real Packagist with packages of ours (none is published), the limits of GitHub for downloads
+without an account.

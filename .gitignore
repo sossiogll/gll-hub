@@ -12,8 +12,8 @@
 /.vscode
 /.zed
 /auth.json
-/composer.local.json
 /node_modules
+/packages
 /public/build
 /public/css/filament
 /public/fonts/filament

@@ -19,6 +19,9 @@ knows none of them by name.
 No package lives in the core, and no package name, content type key or integration appears in the core's code.
 
 - No `if ($source === 'github')`, no list of known integrations or types in defaults or constants.
+- **Packages are installed at run time, in a folder of their own** (ADR 0008), never in `composer.json`.
+  `PackageInstaller` is the only way in: it tries a release in a process apart before using it. Whoever answers a browser
+  never writes there: the panel asks, the scheduler does.
 - No package-specific screens, labels or instructions in the admin: it is drawn from what packages declare.
 - A package depends on `gllhub/contracts` (and, for the types it produces, on the package that defines them). It
   never depends on the core.

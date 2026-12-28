@@ -11,10 +11,12 @@ ARG PHP_IMAGE=dunglas/frankenphp:1-php8.4-bookworm
 
 FROM ${PHP_IMAGE} AS base
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl \
+    && apt-get install -y --no-install-recommends curl unzip \
     && rm -rf /var/lib/apt/lists/* \
     && install-php-extensions pdo_mysql intl zip gd bcmath exif pcntl redis opcache
 COPY docker/app/php/common.ini $PHP_INI_DIR/conf.d/zz-common.ini
+# At run time it installs the packages (ADR 0008).
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 ENV COMPOSER_MEMORY_LIMIT=-1
 # The base image probes Caddy's admin API, which only the web server has (and prod turns off): compose defines the checks.
 HEALTHCHECK NONE
@@ -22,9 +24,8 @@ WORKDIR /app
 
 FROM base AS builder
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git unzip \
+    && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 FROM builder AS dev
 ARG UID=1000
@@ -72,6 +73,7 @@ RUN useradd -u 1000 -m -s /bin/bash app \
     && mkdir -p /data/caddy /config/caddy \
     && chown -R app:app /data/caddy /config/caddy
 COPY --from=build --chown=app:app /app /app
+RUN install -d -o app -g app /app/packages
 ENV APP_ENV=production
 USER app
 EXPOSE 8080

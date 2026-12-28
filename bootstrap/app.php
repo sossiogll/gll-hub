@@ -20,6 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withCommands([
         __DIR__.'/../app/Packages/Console',
+        __DIR__.'/../app/Installation/Console',
         __DIR__.'/../app/Sync/Console',
     ])
     ->withMiddleware(function (Middleware $middleware): void {
