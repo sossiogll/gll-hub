@@ -1,7 +1,8 @@
 # Plan: closing gllHub, and gllHub in its own showcase
 
-State on 2026-11-09. This file is the source of truth for the remaining work, and it is updated while working, not at
-the end. Decisions are in `docs/adr/`, rules in `CLAUDE.md`, how things work in the READMEs.
+**Since 2026-12-28 the open work is tracked as issues in `sossiogll/gll-lab`**, the private workspace of the user's projects:
+[Open](#open) says which issue holds what. This file keeps the history and the detail of each phase, as it stood on 2026-11-09
+unless a line says otherwise. Decisions are in `docs/adr/`, rules in `CLAUDE.md`, how things work in the READMEs.
 
 The system works and can be tested end to end. **On 2026-11-05 the user stopped new refinements until this plan is
 approved:** nothing below starts without their go-ahead. On 2026-11-09 they approved A4, and A1 as an ADR only (see
@@ -29,19 +30,22 @@ their answers below); the rest still waits.
 | Levels of a language as a list (A6) | gllhub-packages#8 | `68d7565` | 2026-11-09 |
 | ADR 0004 phase 1: `refusal`, contract 1.1.0, status `partial`, full sync while partial | gll-hub#12 | `8f7528f` | 2026-11-09 |
 | ADR 0004 phase 2: `github`, `json-resume` and `medium` send their reasons | gllhub-packages#9 | `8a63ef2` | 2026-11-09 |
+| A4, housekeeping | gll-hub#11 | `98352c4` | 2026-11-09 |
+| ADR 0005: a field can be a group of fields, contract 1.2.0; the CV's graph | gll-hub#14, gll-hub#15, gllhub-packages#10 | `8f2b01d`, `2c8993f`, `073e3a1` | 2026-11-09 |
+| Dependencies updated; releases from the labels of the pull requests; release 3.0.0 | gll-hub#16, gll-hub#17, gll-hub#18 | `a97ad7b`, `d938b05`, `6b27530` | 2026-12-26 |
+| ADR 0006: one header per content and a version per language; the showcase as a folder | gll-hub#19, gll-hub#20, gll-hub#22, gllhub-packages#11, gllhub-packages#12 | `b17a437`, `8a9ddbf`, `0c4f5f7`, `6d7d4df`, `bd065c3` | 2026-12-27 |
+| ADR 0007: a program writes drafts, a person publishes; no outside images in the panel; the MCP server | gll-hub#23, gll-hub#24, gll-hub#25 | `39e589f`, `3fe0736`, `417dee2` | 2026-12-28 |
 
 ### Open
 
-- [ADR 0006](adr/0006-a-content-has-one-header-and-a-version-per-language.md), accepted on 2026-12-27: one header per content and
-  a version per language. The ADR and phase 1 are merged (gll-hub#19, gllhub-packages#11). On 2026-12-27 Sossio asked for
-  all the remaining phases, 2 to 5, up to open pull requests; merging, releasing and installing stay theirs.
-- ADR 0005 proposed and accepted on 2026-11-09: a field can be a group of fields (`FieldType::Group`, contract 1.2.0), for the
-  CV's graph that the site's ADR 0003 (accepted 2026-11-09) declares in the file. Sossio chose a new type in the core
-  over two lists on the same day. The pull request here (contract 1.2.0 and core) is open, to `dev`; gllhub-packages follows once it is merged.
-- gll-hub: the pull request that carries this update.
-- gll-hub#11: A4, housekeeping, approved on 2026-11-09. Suites green: core 243, contract 16; `composer audit` clean.
-  Left for the user: the `welcome` view (it serves `/`, so removing it means deciding what `/` does), `laravel/sanctum`
-  now unused, and the description and license of `gllhub-packages` on GitHub.
+| Phase of this plan | Where it is tracked |
+| --- | --- |
+| A1, the real check of a refused entry, and the version of the contract the packages require | gll-lab#236 |
+| A2, the site's open requests | gll-lab#237 |
+| A3, deployment | gll-lab#235 |
+| A4, what was left to the user | gll-lab#238 |
+| A5, `master` and b5srl.eu | nowhere: on 2026-12-26 the user decided to leave both as they are until API v1 is needed |
+| Part B, gllHub in the showcase | gll-lab#239 |
 
 Verified on 2026-11-09, before each merge: core 253 tests, contract 20, packages 144, CI green.
 
@@ -276,10 +280,10 @@ B does not depend on A, except for step 7 in production. It can run first, local
 | D7 | Host and public addresses | The user's call |
 | D8 | How the instance image gets the packages | A private registry or a path copy in the image: to compare in A3 |
 | D9 | Sync interval | One hour, about 840 calls a day |
-| D10 | When and where the b5srl.eu port goes | Inventory after the site is live |
-| D11 | What of `gll-hub` gets read | `dev` as default, after checking b5srl.eu |
+| D10 | When and where the b5srl.eu port goes | Settled on 2026-12-26: not now, b5srl.eu and `master` stay as they are |
+| D11 | What of `gll-hub` gets read | Settled on 2026-12-26: `main` is the default branch, and releases come from it |
 | D12 | Detach the fork | No, it is cosmetic |
-| D13 | First version | `v3.0.0` |
+| D13 | First version | Settled on 2026-12-26: `v3.0.0`, released that day |
 | D14 | Milestones for past pull requests | No |
 | D15 | Discussions on `gll-hub` | The user's call |
 | D16 | Project for gllHub, and which repositories | One public Project, both repositories |
