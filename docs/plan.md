@@ -119,8 +119,8 @@ The compose file and the image exist, and CI builds the image. What is missing:
   site's `GLLHUB_API_URL` must end in `/api/v2`, and the site's plan mentions a home server.
 - **The image to run.** `images.yml` publishes `:latest` from `master`, which is still the old application, and the compose
   file defaults to `latest`. Until A5 is settled, production must pin a version: `:dev` or a tag.
-- **An instance image with the packages**, as in the README: `composer.local.json` with `github`, `medium`, `portfolio` and
-  `json-resume`, which today are not published anywhere it can install them from (D8).
+- **The packages**: `github`, `medium`, `portfolio` and `json-resume` are not published yet. Once they are, an instance installs
+  them from its panel (ADR 0008).
 - **Configuration:** `APP_URL`, `TRUSTED_PROXIES` (the rate limit counts by address, so a wrong one puts every visitor in
   one bucket), `GLLHUB_LANGUAGES`, `GLLHUB_DEFAULT_LANGUAGE`, media storage.
 - **Backups** before the first migration. `config/backup.php` exists; whether it runs and restores has not been checked.
@@ -334,6 +334,6 @@ Written down so nobody starts them again without a reason.
   8025. The admin is on `http://localhost:8001/admin`, the API on `http://localhost:8001/api/v2`.
 - The local `.env` sets `COMPOSE_PROJECT_NAME=laravel-blog`: it keeps the database's Docker volume after the folder was
   renamed. Without it, the stack starts with an empty database.
-- `composer.lock` is modified locally on purpose, because `composer.local.json` installs the packages. It stays out of commits,
-  as the README says. A commit that must change the lock uses a clean checkout.
+- A checkout from before ADR 0008 has a `composer.lock` modified by `composer.local.json`. Neither is needed any more: restore
+  the lock and install the packages as the README says.
 - The local database holds one real GitHub source with a token, encrypted, entered by the user.

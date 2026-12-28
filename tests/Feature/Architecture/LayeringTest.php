@@ -25,14 +25,14 @@ final class LayeringTest extends TestCase
     private const FORBIDDEN = [
         self::DOMAIN => [
             'App\\Models\\', 'App\\Http\\', 'App\\Filament\\', 'App\\Sync\\', 'App\\Runtime\\', 'App\\Webhooks\\', 'App\\Providers\\',
-            'App\\Content\\',
+            'App\\Content\\', 'App\\Installation\\',
             'Illuminate\\Database\\', 'Illuminate\\Http\\', 'Illuminate\\Queue\\', 'Illuminate\\Bus\\',
             'Illuminate\\Contracts\\Queue\\', 'Illuminate\\Console\\', 'Illuminate\\Support\\Facades\\',
             'Spatie\\',
         ],
         self::PERSISTENCE => [
             'App\\Http\\', 'App\\Filament\\', 'App\\Sync\\', 'App\\Runtime\\', 'App\\Webhooks\\', 'App\\Providers\\',
-            'App\\Content\\', 'Illuminate\\Http\\', 'Illuminate\\Console\\',
+            'App\\Content\\', 'App\\Installation\\', 'Illuminate\\Http\\', 'Illuminate\\Console\\',
         ],
         self::APPLICATION => [
             'App\\Http\\', 'App\\Filament\\', 'App\\Providers\\', 'Illuminate\\Http\\Request', 'Illuminate\\Http\\JsonResponse',

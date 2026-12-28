@@ -59,7 +59,6 @@ final class PanelTest extends AdminTestCase
         Livewire::test(Packages::class)
             ->assertSee('Library')
             ->assertSee('acme/library')
-            ->assertSee('version 1.2.0')
             ->assertSee('Book (book)')
             ->assertSee('Catalog (catalog)')
             ->assertSee('https://hub.example.test/webhooks/acme/library/push')

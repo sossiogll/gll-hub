@@ -27,4 +27,21 @@ enum InstallationProblem: string
     case Interrupted = 'interrupted';
     /** A defect of the core: the log has the details. */
     case Unexpected = 'unexpected';
+
+    public function sentence(): string
+    {
+        return match ($this) {
+            self::Busy => 'Another installation is running. Try again shortly.',
+            self::FolderNotWritable => 'The folder of the packages cannot be written.',
+            self::Unreachable => 'The place packages come from does not answer. Try again later.',
+            self::DoesNotFit => 'No version fits this gllHub and the other packages.',
+            self::ComposerFailed => 'Composer failed.',
+            self::NotAPackage => 'It is not a gllHub package.',
+            self::Refused => 'Its code does not load or breaks the contract.',
+            self::NotInstalled => 'It is not installed.',
+            self::Needed => 'Another package needs it.',
+            self::Interrupted => 'The installation was interrupted.',
+            self::Unexpected => 'An error of gllHub: the log has the details.',
+        };
+    }
 }

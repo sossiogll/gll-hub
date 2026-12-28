@@ -31,6 +31,8 @@ class AppServiceProvider extends ServiceProvider
             $app->make(PackageFolder::class)->cache(),
         ));
 
+        $this->app->bind(PackageDiscovery::class, static fn ($app): PackageDiscovery => new PackageDiscovery($app->make(PackageFolder::class)->installedJson()));
+
         // Once per process: discovery reads Composer's data and instantiates every package.
         $this->app->singleton(PackageRegistry::class, static function ($app): PackageRegistry {
             $folder = $app->make(PackageFolder::class);
@@ -41,7 +43,7 @@ class AppServiceProvider extends ServiceProvider
                 return $registry;
             }
 
-            return (new PackageDiscovery($folder->installedJson()))->populate($registry);
+            return $app->make(PackageDiscovery::class)->populate($registry);
         });
 
         $this->app->bind(HttpClient::class, LaravelHttpClient::class);

@@ -143,7 +143,9 @@ Map the project root on your machine to `/app` in the container:
 ## Add packages
 
 The image names no package: an instance installs its own, at any time and without building anything
-([ADR 0008](docs/adr/0008-packages-are-installed-from-the-panel.md)).
+([ADR 0008](docs/adr/0008-packages-are-installed-from-the-panel.md)). **System > Packages** in the panel searches
+[Packagist](https://packagist.org), installs, changes version and removes; it asks for your password, and the `scheduler`
+does the work within a minute. The same from a terminal:
 
 ```sh
 docker compose exec scheduler php artisan gllhub:packages:install acme/library        # the newest version that fits
@@ -162,8 +164,9 @@ docker compose exec scheduler php artisan gllhub:packages                       
 
 | Setting | Meaning |
 | --- | --- |
+| `GLLHUB_PACKAGES_FROM_PANEL=false` | The panel only shows the packages; they change from the terminal |
 | `GLLHUB_PACKAGES=off` | Starts without packages, to get back in when one breaks gllHub |
-| `GLLHUB_PACKAGE_REPOSITORIES` | Other places to install from beside [Packagist](https://packagist.org), separated by commas: addresses of Composer repositories, or folders such as `/packages/*`. Credentials go in `COMPOSER_AUTH` |
+| `GLLHUB_PACKAGE_REPOSITORIES` | Other places to install from beside Packagist, separated by commas: addresses of Composer repositories, or folders such as `/packages/*`. Credentials go in `COMPOSER_AUTH` |
 
 ## Production
 

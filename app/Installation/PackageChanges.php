@@ -8,6 +8,7 @@ use App\Models\ChangeKind;
 use App\Models\ChangeStatus;
 use App\Models\PackageChange;
 use App\Models\User;
+use LogicException;
 use Throwable;
 
 /** The changes asked for in the panel. Whoever answers a browser only writes them down; the scheduler makes them. */
@@ -17,8 +18,18 @@ final readonly class PackageChanges
     {
     }
 
+    /** Whether this instance lets the panel change its packages. */
+    public function open(): bool
+    {
+        return (bool) config('gllhub.packages.from_panel');
+    }
+
     public function request(ChangeKind $kind, string $package, ?string $version, User $by): PackageChange
     {
+        if (! $this->open()) {
+            throw new LogicException('This instance does not let the panel change its packages.');
+        }
+
         return PackageChange::create([
             'kind' => $kind, 'package' => $package, 'version' => $version, 'status' => ChangeStatus::Waiting, 'requested_by' => $by->getKey(),
         ]);
@@ -27,7 +38,7 @@ final readonly class PackageChanges
     /** Makes the changes that wait, one after the other, in the order they were asked for. */
     public function apply(): void
     {
-        if (! PackageChange::whereIn('status', [ChangeStatus::Waiting, ChangeStatus::Running])->exists()) {
+        if (! PackageChange::unfinished()->exists()) {
             return;
         }
         $this->folder->exclusively(function (): void {

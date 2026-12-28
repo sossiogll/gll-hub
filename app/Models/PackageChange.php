@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -14,6 +15,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $package
  * @property string|null $version the one asked for, then the one installed
  * @property ChangeStatus $status
+ * @property string|null $problem a stable code
+ * @property string|null $message the details, for a person
  */
 class PackageChange extends Model
 {
@@ -22,6 +25,15 @@ class PackageChange extends Model
     protected function casts(): array
     {
         return ['kind' => ChangeKind::class, 'status' => ChangeStatus::class, 'finished_at' => 'datetime'];
+    }
+
+    /**
+     * @param Builder<self> $query
+     * @return Builder<self>
+     */
+    public function scopeUnfinished(Builder $query): Builder
+    {
+        return $query->whereIn('status', [ChangeStatus::Waiting, ChangeStatus::Running]);
     }
 
     /** @return BelongsTo<User, $this> */
